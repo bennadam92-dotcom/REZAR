@@ -1,0 +1,2 @@
+# Reza n'utilise que la bibliothèque standard de Python — aucune dépendance à installer.
+# Ce fichier (vide) permet à l'hébergeur de détecter un projet Python.

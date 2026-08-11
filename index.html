@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reza — La réservation en ligne pour votre salon</title>
+<meta name="description" content="Reza permet à votre salon, barbershop ou institut de recevoir des réservations en ligne 24h/24 grâce à une page personnalisée et un tableau de bord simple.">
+<link rel="stylesheet" href="/app.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#6c8bff">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}</script>
+</head>
+<body>
+<div class="container">
+  <nav class="nav">
+    <div class="brand">
+      <svg class="logo-mark" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true">
+        <defs><linearGradient id="rzg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6c8bff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+        <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#rzg)"/>
+        <text x="21.5" y="25" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central">R</text>
+        <circle cx="36" cy="36" r="8.5" fill="#22d3a5"/>
+        <path d="M32.3 36.1l2.5 2.5 4.3-4.7" stroke="#0b1020" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg> Reza
+    </div>
+    <div class="nav-links">
+      <a class="link" href="#features">Fonctionnalités</a>
+      <a class="link" href="#pricing">Tarifs</a>
+      <a class="link" href="/b/sizo">Démo</a>
+      <a class="btn ghost" href="/login">Connexion</a>
+      <a class="btn primary" href="/login?mode=register">Créer mon salon</a>
+    </div>
+  </nav>
+</div>
+
+<header class="hero container">
+  <div class="badge"><span class="dot"></span> 15 jours d'essai gratuit · sans carte bancaire</div>
+  <h1>La réservation en ligne<br>pour votre <span class="grad">salon</span>.</h1>
+  <p class="lead">Créez la page de réservation de votre salon en 2 minutes. Vos clients réservent en ligne, vous gérez tout depuis un tableau de bord clair. Zéro appel manqué.</p>
+  <div class="cta">
+    <a class="btn primary" href="/login?mode=register">Essai gratuit 15 jours →</a>
+    <a class="btn ghost" href="/b/sizo">Voir une page de démo</a>
+  </div>
+</header>
+
+<section id="features" class="features container">
+  <div class="grid feature-grid">
+    <div class="card feature">
+      <div class="ficon">🗓️</div>
+      <h3>Page de réservation</h3>
+      <p>Un lien unique à partager sur Instagram, Google ou WhatsApp. Vos clients choisissent une prestation, une date et un créneau libre.</p>
+    </div>
+    <div class="card feature">
+      <div class="ficon">📊</div>
+      <h3>Tableau de bord</h3>
+      <p>Visualisez vos rendez-vous du jour, votre chiffre d'affaires à venir et annulez en un clic. Tout est synchronisé en temps réel.</p>
+    </div>
+    <div class="card feature">
+      <div class="ficon">✂️</div>
+      <h3>Prestations & horaires</h3>
+      <p>Définissez vos services, prix, durées, jours d'ouverture et durée des créneaux. Les créneaux occupés disparaissent automatiquement.</p>
+    </div>
+    <div class="card feature">
+      <div class="ficon">⚡</div>
+      <h3>Sans double réservation</h3>
+      <p>Deux clients ne peuvent jamais réserver le même créneau. Reza verrouille chaque plage horaire dès qu'elle est prise.</p>
+    </div>
+    <div class="card feature">
+      <div class="ficon">📱</div>
+      <h3>Pensé mobile</h3>
+      <p>90 % de vos clients réservent depuis leur téléphone. La page est ultra rapide et fonctionne parfaitement sur mobile.</p>
+    </div>
+    <div class="card feature">
+      <div class="ficon">💸</div>
+      <h3>Zéro commission</h3>
+      <p>Contrairement aux plateformes, Reza ne prend aucune commission sur vos rendez-vous. Un prix fixe, c'est tout.</p>
+    </div>
+  </div>
+</section>
+
+<section id="pricing" class="container">
+  <div class="section-head">
+    <h2>Un tarif simple, adapté à votre salon</h2>
+    <p>15 jours d'essai gratuit sur toutes les formules. Sans carte bancaire, sans engagement.</p>
+  </div>
+  <div class="grid pricing-grid">
+    <div class="card plan">
+      <h3>Solo</h3>
+      <div class="price">19 € <span>/ mois</span></div>
+      <p class="muted">Pour un coiffeur indépendant.</p>
+      <ul>
+        <li>15 jours d'essai gratuit</li>
+        <li><b>1 coiffeur</b></li>
+        <li>Rendez-vous illimités</li>
+        <li>Page de réservation publique</li>
+        <li>Tableau de bord complet</li>
+      </ul>
+      <a class="btn block" href="/login?mode=register">Démarrer gratuitement</a>
+    </div>
+    <div class="card plan featured">
+      <div class="tag">Le plus choisi</div>
+      <h3>Salon</h3>
+      <div class="price">39 € <span>/ mois</span></div>
+      <p class="muted">Pour un salon avec équipe.</p>
+      <ul>
+        <li>15 jours d'essai gratuit</li>
+        <li><b>Jusqu'à 5 coiffeurs</b></li>
+        <li>Planning par coiffeur</li>
+        <li>Rendez-vous illimités</li>
+        <li>Tableau de bord complet</li>
+      </ul>
+      <a class="btn primary block" href="/login?mode=register">Démarrer gratuitement</a>
+    </div>
+  </div>
+</section>
+
+<div class="container">
+  <div class="footer">
+    <div>© 2026 Reza — Réservation en ligne pour commerces de proximité.</div>
+    <div>Fait avec ❤ · <a class="link" href="/b/sizo">Démo Sizo</a></div>
+  </div>
+</div>
+
+<!-- Modale de bienvenue (1er passage) -->
+<div class="welcome-overlay" id="welcome">
+  <div class="card welcome-card">
+    <svg class="wlogo" width="76" height="76" viewBox="0 0 48 48" aria-hidden="true">
+      <defs><linearGradient id="rzg2" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6c8bff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#rzg2)"/>
+      <text x="21.5" y="25" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central">R</text>
+      <circle cx="36" cy="36" r="8.5" fill="#22d3a5"/>
+      <path d="M32.3 36.1l2.5 2.5 4.3-4.7" stroke="#0b1020" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h2>Bienvenue sur Reza 👋</h2>
+    <p>La façon la plus simple de recevoir et gérer vos rendez-vous en ligne, 24h/24.</p>
+    <div class="welcome-feats">
+      <div><span class="wf-ic">🔗</span> Une page de réservation à partager en un lien</div>
+      <div><span class="wf-ic">📊</span> Un tableau de bord clair pour tout piloter</div>
+      <div><span class="wf-ic">🎁</span> 15 jours d'essai gratuit, sans carte bancaire</div>
+    </div>
+    <div class="welcome-actions">
+      <button class="btn ghost" onclick="closeWelcome()">Découvrir le site</button>
+      <a class="btn primary" href="/login?mode=register">Créer mon salon</a>
+    </div>
+  </div>
+</div>
+<script>
+  function closeWelcome(){ document.getElementById('welcome').classList.remove('show'); localStorage.setItem('reza_welcomed','1'); }
+  window.addEventListener('load', function(){
+    if (!localStorage.getItem('reza_welcomed')) {
+      setTimeout(function(){ document.getElementById('welcome').classList.add('show'); }, 450);
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "_comment": "Copiez ce fichier en 'stripe_config.json' et collez vos clés Stripe (mode test) pour activer les vrais paiements. Sans ce fichier, l'app tourne en MODE DÉMO (paiement simulé).",
+  "secret_key": "sk_test_...",
+  "price_solo": "price_...  (tarif Solo 19 €/mois récurrent)",
+  "price_salon": "price_...  (tarif Salon 39 €/mois récurrent)",
+  "webhook_secret": "whsec_...  (facultatif en local, utile en production)"
+}

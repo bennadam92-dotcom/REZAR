@@ -1,0 +1,41 @@
+# Configuration de déploiement pour Render.com
+# Render lit ce fichier automatiquement ("Blueprint") et configure le service.
+services:
+  - type: web
+    name: reza
+    runtime: python
+    plan: free                      # passez à "starter" (~7 $/mois) pour un service toujours actif + disque persistant
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "python server.py"
+    autoDeploy: true
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: PYTHON_VERSION
+        value: "3.12.4"
+      # --- Base persistante : décommentez le bloc "disk" ci-dessous en plan payant, puis mettez DATA_DIR=/data ---
+      # - key: DATA_DIR
+      #   value: "/data"
+      # --- Secrets à renseigner dans l'interface Render (onglet Environment), PAS ici ---
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PRICE_SOLO
+        sync: false
+      - key: STRIPE_PRICE_SALON
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+    # disk:                          # à activer en plan payant pour conserver la base de données
+    #   name: reza-data
+    #   mountPath: /data
+    #   sizeGB: 1

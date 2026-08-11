@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reza — Connexion</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#6c8bff">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}</script>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="brand" style="justify-content:center;margin-bottom:24px;font-size:24px">
+      <svg class="logo-mark" width="42" height="42" viewBox="0 0 48 48" aria-hidden="true">
+        <defs><linearGradient id="rzg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6c8bff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+        <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#rzg)"/>
+        <text x="21.5" y="25" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central">R</text>
+        <circle cx="36" cy="36" r="8.5" fill="#22d3a5"/>
+        <path d="M32.3 36.1l2.5 2.5 4.3-4.7" stroke="#0b1020" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg> Reza
+    </div>
+    <div class="card">
+      <div class="tabs">
+        <button id="tab-login" class="active" onclick="setMode('login')">Connexion</button>
+        <button id="tab-register" onclick="setMode('register')">Créer mon salon</button>
+      </div>
+
+      <!-- LOGIN -->
+      <form id="form-login" onsubmit="return doLogin(event)">
+        <label class="fl">Email</label>
+        <input type="email" id="l-email" placeholder="vous@salon.com" autocomplete="email" required>
+        <label class="fl">Mot de passe</label>
+        <input type="password" id="l-pass" placeholder="••••••••" autocomplete="current-password" required>
+        <div class="err" id="l-err"></div>
+        <button class="btn primary block" type="submit" style="margin-top:8px">Se connecter</button>
+        <p class="muted center" style="margin-top:14px;font-size:13px">Démo : <b>demo@reza.app</b> / <b>demo1234</b></p>
+      </form>
+
+      <!-- REGISTER -->
+      <form id="form-register" class="hidden" onsubmit="return doRegister(event)">
+        <label class="fl">Nom du salon / commerce</label>
+        <input type="text" id="r-name" placeholder="Salon Élégance" required>
+        <label class="fl">Email professionnel</label>
+        <input type="email" id="r-email" placeholder="vous@salon.com" autocomplete="email" required>
+        <div class="row">
+          <div>
+            <label class="fl">Mot de passe</label>
+            <input type="password" id="r-pass" placeholder="6+ caractères" autocomplete="new-password" required>
+          </div>
+          <div>
+            <label class="fl">Téléphone (optionnel)</label>
+            <input type="tel" id="r-phone" placeholder="+33 ...">
+          </div>
+        </div>
+        <div class="err" id="r-err"></div>
+        <button class="btn primary block" type="submit" style="margin-top:8px">Créer mon salon gratuitement</button>
+      </form>
+    </div>
+    <p class="center" style="margin-top:18px"><a class="link" href="/">← Retour à l'accueil</a></p>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+function setMode(m) {
+  const login = m === 'login';
+  document.getElementById('tab-login').classList.toggle('active', login);
+  document.getElementById('tab-register').classList.toggle('active', !login);
+  document.getElementById('form-login').classList.toggle('hidden', !login);
+  document.getElementById('form-register').classList.toggle('hidden', login);
+}
+if (params.get('mode') === 'register') setMode('register');
+if (localStorage.getItem('reza_token')) location.href = '/dashboard';
+
+async function api(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Erreur');
+  return data;
+}
+function onAuth(data, dest) {
+  localStorage.setItem('reza_token', data.token);
+  if (data.business && data.business.dash_theme) localStorage.setItem('reza_theme', data.business.dash_theme);
+  location.href = dest;
+}
+const $ = id => document.getElementById(id);
+async function doLogin(e) {
+  e.preventDefault();
+  const err = $('l-err'); err.textContent = '';
+  try {
+    onAuth(await api('/api/login', { email: $('l-email').value, password: $('l-pass').value }), '/dashboard');
+  } catch (ex) { err.textContent = ex.message; }
+  return false;
+}
+async function doRegister(e) {
+  e.preventDefault();
+  const err = $('r-err'); err.textContent = '';
+  try {
+    onAuth(await api('/api/register', {
+      business_name: $('r-name').value, email: $('r-email').value,
+      password: $('r-pass').value, phone: $('r-phone').value
+    }), '/verify');   // nouvelle inscription → vérification email d'abord
+  } catch (ex) { err.textContent = ex.message; }
+  return false;
+}
+</script>
+</body>
+</html>

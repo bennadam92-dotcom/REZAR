@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reza — Vérification de votre email</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="brand" style="justify-content:center;margin-bottom:24px;font-size:24px">
+      <svg class="logo-mark" width="42" height="42" viewBox="0 0 48 48" aria-hidden="true">
+        <defs><linearGradient id="rzg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6c8bff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+        <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#rzg)"/>
+        <text x="21.5" y="25" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central">R</text>
+        <circle cx="36" cy="36" r="8.5" fill="#22d3a5"/>
+        <path d="M32.3 36.1l2.5 2.5 4.3-4.7" stroke="#0b1020" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg> Reza
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:22px">Vérifiez votre email 📩</h2>
+      <p class="muted" style="margin:0 0 4px">Nous avons envoyé un code à 6 chiffres à</p>
+      <p style="margin:0 0 18px;font-weight:700" id="email">…</p>
+
+      <div id="demo-banner" class="hidden" style="background:var(--bg-soft);border:1px dashed var(--brand);
+           border-radius:10px;padding:10px 12px;margin-bottom:16px;font-size:13px">
+        <b>Mode démo</b> — aucun email réel n'est envoyé. Votre code :
+        <b id="demo-code" style="color:var(--brand);letter-spacing:2px">------</b>
+      </div>
+
+      <label class="fl">Code de vérification</label>
+      <input id="code" inputmode="numeric" maxlength="6" placeholder="000000"
+             style="text-align:center;font-size:26px;letter-spacing:12px;font-weight:800">
+      <div class="err" id="err"></div>
+      <button class="btn primary block" style="margin-top:14px" onclick="submitCode()">Vérifier mon compte</button>
+      <p class="center muted" style="margin-top:16px;font-size:13px">
+        Vous n'avez rien reçu ? <a class="link" style="cursor:pointer;color:var(--brand)" onclick="resend()">Renvoyer le code</a>
+      </p>
+    </div>
+    <p class="center" style="margin-top:18px"><a class="link" onclick="logout()" style="cursor:pointer">← Se déconnecter</a></p>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/verify.js"></script>
+</body>
+</html>

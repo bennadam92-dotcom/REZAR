@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reza — Configuration de votre boutique</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#6c8bff">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="wiz-wrap">
+  <div class="wiz-top">
+    <svg class="logo-mark" width="34" height="34" viewBox="0 0 48 48" aria-hidden="true">
+      <defs><linearGradient id="rzg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6c8bff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+      <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#rzg)"/>
+      <text x="21.5" y="25" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central">R</text>
+      <circle cx="36" cy="36" r="8.5" fill="#22d3a5"/>
+      <path d="M32.3 36.1l2.5 2.5 4.3-4.7" stroke="#0b1020" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span id="wiz-title">Configurons votre boutique</span>
+  </div>
+
+  <div class="wiz">
+    <div class="wiz-steps" id="dots"></div>
+
+    <!-- Étape 1 : Thèmes -->
+    <div class="wiz-step active card" data-step="0">
+      <h2>Personnalisez votre salon</h2>
+      <p class="sub">Photo et couleurs. Modifiable à tout moment ensuite.</p>
+      <div class="theme-block">
+        <label>📸 Photo de profil (optionnel)</label>
+        <div style="display:flex;align-items:center;gap:16px">
+          <div id="wiz-avatar" class="set-avatar">S</div>
+          <div>
+            <input type="file" id="wiz-photo-input" accept="image/*" style="display:none" onchange="onWizPhoto(event)">
+            <button type="button" class="btn sm" onclick="document.getElementById('wiz-photo-input').click()">Ajouter une photo</button>
+            <button type="button" class="btn sm danger" onclick="wizRemovePhoto()">Retirer</button>
+          </div>
+        </div>
+      </div>
+      <div class="theme-block">
+        <label>🎛️ Thème du tableau de bord</label>
+        <div class="palette-grid" id="dash-palettes"></div>
+      </div>
+      <div class="theme-block">
+        <label>🌐 Thème de votre page de réservation</label>
+        <div class="palette-grid" id="book-palettes"></div>
+      </div>
+    </div>
+
+    <!-- Étape 2 : Créneaux -->
+    <div class="wiz-step card" data-step="1">
+      <h2>Votre équipe & vos horaires</h2>
+      <p class="sub">Chaque coiffeur a son propre planning : les clients pourront le choisir.</p>
+      <label class="fl">Coiffeurs du salon</label>
+      <div class="svc-editor" id="staff-editor"></div>
+      <button class="btn sm" type="button" onclick="addStaff()">+ Ajouter un coiffeur</button>
+
+      <div class="row" style="margin-top:20px">
+        <div><label class="fl">Ouverture (h)</label><input id="open" type="number" min="0" max="23" value="9"></div>
+        <div><label class="fl">Fermeture (h)</label><input id="close" type="number" min="1" max="24" value="19"></div>
+        <div><label class="fl">Durée d'un créneau</label>
+          <select id="slot"><option>15</option><option>20</option><option selected>30</option><option>45</option><option>60</option></select>
+        </div>
+      </div>
+      <label class="fl">Jours d'ouverture</label>
+      <div class="days-row" id="days"></div>
+    </div>
+
+    <!-- Étape 3 : Prestations -->
+    <div class="wiz-step card" data-step="2">
+      <h2>Vos prestations</h2>
+      <p class="sub">Ce que vos clients pourront réserver, avec leurs tarifs (en €).</p>
+      <div class="svc-editor" id="svc-editor"></div>
+      <button class="btn sm" onclick="addRow()">+ Ajouter une prestation</button>
+    </div>
+
+    <!-- Étape 4 : Récap -->
+    <div class="wiz-step card" data-step="3">
+      <h2>Presque terminé 🎉</h2>
+      <p class="sub">Vérifiez, puis lancez votre boutique.</p>
+      <div id="recap"></div>
+      <div class="err" id="wiz-err"></div>
+    </div>
+
+    <div class="wiz-nav">
+      <button class="btn ghost" id="prev" onclick="go(-1)">← Retour</button>
+      <button class="btn primary" id="next" onclick="go(1)">Continuer →</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/onboarding.js"></script>
+</body>
+</html>

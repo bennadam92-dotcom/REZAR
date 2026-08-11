@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reza — Tableau de bord</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#6c8bff">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}</script>
+</head>
+<body>
+<div class="dash">
+  <aside class="side">
+    <div class="brand">
+      <svg class="logo-mark" width="34" height="34" viewBox="0 0 48 48" aria-hidden="true">
+        <defs><linearGradient id="rzg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6c8bff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+        <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#rzg)"/>
+        <text x="21.5" y="25" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central">R</text>
+        <circle cx="36" cy="36" r="8.5" fill="#22d3a5"/>
+        <path d="M32.3 36.1l2.5 2.5 4.3-4.7" stroke="#0b1020" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg> Reza
+    </div>
+    <nav>
+      <a class="active" data-view="overview" onclick="showView('overview')">📊 Aperçu</a>
+      <a data-view="appointments" onclick="showView('appointments')">🗓️ Rendez-vous</a>
+      <a data-view="services" onclick="showView('services')">✂️ Prestations</a>
+      <a data-view="settings" onclick="showView('settings')">⚙️ Paramètres</a>
+    </nav>
+    <div class="side-foot">
+      <a href="#" id="public-link" target="_blank" class="link" style="display:block;padding:8px 12px">🌐 Voir ma page</a>
+      <a onclick="logout()" class="link" style="display:block;padding:8px 12px;cursor:pointer">🚪 Déconnexion</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- OVERVIEW -->
+    <section id="view-overview">
+      <div class="page-head">
+        <div>
+          <h1 id="hello">Bonjour 👋</h1>
+          <p class="muted" id="plan-line"></p>
+        </div>
+        <span id="plan-badge" class="pill booked"></span>
+      </div>
+
+      <div id="billing-card"></div>
+
+      <div class="grid stat-grid">
+        <div class="card stat"><div class="k">Rendez-vous aujourd'hui</div><div class="v" id="s-today">–</div></div>
+        <div class="card stat"><div class="k">À venir</div><div class="v" id="s-upcoming">–</div></div>
+        <div class="card stat"><div class="k">CA à venir</div><div class="v" id="s-revenue">–</div></div>
+        <div class="card stat"><div class="k">Ce mois-ci</div><div class="v" id="s-month">–</div></div>
+      </div>
+
+      <div class="card" style="margin-bottom:22px">
+        <h3 style="margin:0 0 6px">Votre page de réservation</h3>
+        <p class="muted" style="margin:0 0 14px">Partagez ce lien sur Instagram, Google, WhatsApp… Vos clients réservent en ligne.</p>
+        <div class="share-box">
+          <code id="share-url">…</code>
+          <button class="btn sm" onclick="copyLink()">Copier</button>
+          <a class="btn sm primary" id="open-page" target="_blank">Ouvrir →</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 14px">Prochains rendez-vous</h3>
+        <div id="next-appts"><p class="muted">Chargement…</p></div>
+      </div>
+    </section>
+
+    <!-- APPOINTMENTS -->
+    <section id="view-appointments" class="hidden">
+      <div class="page-head">
+        <div><h1>Rendez-vous</h1><p class="muted">Ajoutez, filtrez et gérez vos réservations.</p></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input type="date" id="appt-date" style="max-width:170px" onchange="loadAppointments()">
+          <button class="btn sm" onclick="exportCsv()">⬇ Exporter CSV</button>
+          <button class="btn sm primary" onclick="toggleAddAppt()">+ Ajouter un RDV</button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="add-appt-card" style="margin-bottom:18px">
+        <h3 style="margin:0 0 12px">Nouveau rendez-vous</h3>
+        <div class="row">
+          <div><label class="fl">Date</label><input type="date" id="aa-date" onchange="loadAddSlots()"></div>
+          <div><label class="fl">Coiffeur</label><select id="aa-staff" onchange="loadAddSlots()"><option value="any">Peu importe</option></select></div>
+          <div><label class="fl">Créneau</label><select id="aa-slot"><option value="">—</option></select></div>
+        </div>
+        <label class="fl" style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-top:12px">
+          <input type="checkbox" id="aa-block" style="width:auto" onchange="toggleBlockMode()">
+          Bloquer ce créneau (congé / pause), sans client
+        </label>
+        <div id="aa-client-fields">
+          <div class="row">
+            <div><label class="fl">Nom du client</label><input id="aa-name" placeholder="Nom et prénom"></div>
+            <div><label class="fl">Téléphone (optionnel)</label><input id="aa-phone" placeholder="+33 ..."></div>
+          </div>
+          <label class="fl">Prestations</label>
+          <div id="aa-services" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+        </div>
+        <div id="aa-note-field" class="hidden">
+          <label class="fl">Motif (optionnel)</label>
+          <input id="aa-note" placeholder="Pause déjeuner, congé…">
+        </div>
+        <div class="err" id="aa-err"></div>
+        <button class="btn primary" style="margin-top:14px" onclick="submitAppt()">Enregistrer</button>
+      </div>
+
+      <div class="card"><div id="appt-table"><p class="muted">Chargement…</p></div></div>
+    </section>
+
+    <!-- SERVICES -->
+    <section id="view-services" class="hidden">
+      <div class="page-head">
+        <div><h1>Prestations</h1><p class="muted">Ce que vos clients peuvent réserver.</p></div>
+      </div>
+      <div class="card" style="margin-bottom:20px">
+        <h3 style="margin:0 0 12px">Ajouter une prestation</h3>
+        <div class="row">
+          <div><label class="fl">Nom</label><input id="ns-name" placeholder="Coupe + Barbe"></div>
+          <div><label class="fl">Prix</label><input id="ns-price" type="number" min="0" step="0.5" placeholder="30"></div>
+          <div><label class="fl">Durée (min)</label><input id="ns-dur" type="number" min="5" step="5" value="30"></div>
+        </div>
+        <div class="err" id="ns-err"></div>
+        <button class="btn primary" style="margin-top:14px" onclick="addService()">+ Ajouter</button>
+      </div>
+      <div class="card"><div id="svc-list"><p class="muted">Chargement…</p></div></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="hidden">
+      <div class="page-head"><div><h1>Paramètres</h1><p class="muted">Coordonnées et disponibilités.</p></div></div>
+      <div class="card" style="max-width:640px">
+        <label class="fl">Photo de profil</label>
+        <div style="display:flex;align-items:center;gap:16px;margin-bottom:6px">
+          <div id="set-avatar" class="set-avatar">A</div>
+          <div>
+            <input type="file" id="set-photo-input" accept="image/*" style="display:none" onchange="onPhotoPick(event)">
+            <button class="btn sm" type="button" onclick="document.getElementById('set-photo-input').click()">Choisir une photo</button>
+            <button class="btn sm danger" type="button" onclick="removePhoto()">Retirer</button>
+            <div class="muted" style="font-size:12px;margin-top:6px">Format carré recommandé. Affichée sur votre page de réservation.</div>
+          </div>
+        </div>
+
+        <label class="fl">Image de fond de la page de réservation</label>
+        <div style="display:flex;align-items:center;gap:16px;margin-bottom:6px">
+          <div id="set-bg-preview" style="width:120px;height:68px;border-radius:10px;border:1px solid var(--line);background:var(--bg-soft);background-size:cover;background-position:center;flex:0 0 auto"></div>
+          <div>
+            <input type="file" id="set-bg-input" accept="image/*" style="display:none" onchange="onBgPick(event)">
+            <button class="btn sm" type="button" onclick="document.getElementById('set-bg-input').click()">Choisir une image</button>
+            <button class="btn sm danger" type="button" onclick="removeBg()">Retirer</button>
+            <div class="muted" style="font-size:12px;margin-top:6px">Image large (paysage). Un voile sombre est appliqué pour la lisibilité.</div>
+          </div>
+        </div>
+
+        <label class="fl">Nom du salon</label>
+        <input id="set-name">
+        <div class="row">
+          <div><label class="fl">Téléphone</label><input id="set-phone"></div>
+          <div><label class="fl">Devise</label><input id="set-currency" maxlength="4"></div>
+        </div>
+        <label class="fl">Adresse</label>
+        <input id="set-address">
+        <div class="row">
+          <div><label class="fl">Ouverture (h)</label><input id="set-open" type="number" min="0" max="23"></div>
+          <div><label class="fl">Fermeture (h)</label><input id="set-close" type="number" min="1" max="24"></div>
+          <div><label class="fl">Créneau (min)</label>
+            <select id="set-slot"><option>15</option><option>20</option><option>30</option><option>45</option><option>60</option></select>
+          </div>
+        </div>
+        <label class="fl">Jours d'ouverture</label>
+        <div id="days-picker" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+        <label class="fl" style="margin-top:16px">🎛️ Couleur du tableau de bord</label>
+        <div class="palette-grid" id="set-dash-palettes"></div>
+        <label class="fl" style="margin-top:16px">🌐 Couleur de la page de réservation</label>
+        <div class="palette-grid" id="set-book-palettes"></div>
+        <div class="ok" id="set-ok"></div>
+        <button class="btn primary" style="margin-top:18px" onclick="saveSettings()">Enregistrer</button>
+      </div>
+
+      <div class="card" style="max-width:640px;margin-top:18px">
+        <h3 style="margin:0 0 4px">Coiffeurs</h3>
+        <p class="muted" style="margin:0 0 14px">Chaque coiffeur a son propre planning ; vos clients peuvent le choisir.</p>
+        <div style="display:flex;gap:10px">
+          <input id="new-staff-name" placeholder="Nom du coiffeur" onkeydown="if(event.key==='Enter')addStaff()">
+          <button class="btn primary" style="flex:0 0 auto" onclick="addStaff()">+ Ajouter</button>
+        </div>
+        <div class="err" id="staff-err"></div>
+        <div id="staff-list" style="margin-top:12px"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/dashboard.js"></script>
+</body>
+</html>

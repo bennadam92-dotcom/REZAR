@@ -1,0 +1,9 @@
+{
+  "_comment": "Copiez ce fichier en 'email_config.json' et renseignez votre SMTP pour envoyer de VRAIS emails. Sans ce fichier, MODE DÉMO : les emails s'affichent dans la console et le code apparaît à l'écran.",
+  "_exemple_gmail": "host=smtp.gmail.com, port=587, user=votre@gmail.com, password=mot-de-passe-d-application (16 caractères, PAS votre mot de passe habituel)",
+  "host": "smtp.gmail.com",
+  "port": 587,
+  "user": "votre@gmail.com",
+  "password": "xxxx xxxx xxxx xxxx",
+  "from": "Reza <votre@gmail.com>"
+}
