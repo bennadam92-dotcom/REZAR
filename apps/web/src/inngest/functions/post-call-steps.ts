@@ -444,16 +444,48 @@ export async function computeCosts(context: PipelineContext): Promise<void> {
     }),
   );
 
+  // L'usage du fournisseur vocal a été écrit par le serveur média à la
+  // fermeture de la session : lui seul le connaissait. On le relit au lieu de
+  // le remettre à zéro — sinon la marge par appel ignore son poste le plus
+  // cher.
+  const existing = await withTenant(context.ctx, async (db) =>
+    db.callCost.findUnique({
+      where: { callId: context.call.id },
+      select: {
+        sttMicros: true,
+        ttsMicros: true,
+        llmMicros: true,
+        llmInputTokens: true,
+        llmOutputTokens: true,
+        llmCachedTokens: true,
+      },
+    }),
+  );
+
+  const recording = await withTenant(context.ctx, async (db) =>
+    db.recording.findUnique({
+      where: { callId: context.call.id },
+      select: { sizeBytes: true },
+    }),
+  );
+
   const cost = computeCallCost({
     billableSeconds: context.call.billableSeconds,
     transferSeconds: context.call.transferConnected ? context.call.durationSeconds : 0,
     smsSegments: smsSegments._sum.segments ?? 0,
-    recordingBytes: 0,
+    recordingBytes: recording?.sizeBytes ?? 0,
     recordingRetentionDays: context.business.recordingRetentionDays,
-    // TODO(module audio) : usage réel remonté par le fournisseur vocal.
-    voice: { sttMicros: 0n, ttsMicros: 0n, llmMicros: 0n },
+    voice: {
+      sttMicros: existing?.sttMicros ?? 0n,
+      ttsMicros: existing?.ttsMicros ?? 0n,
+      llmMicros: existing?.llmMicros ?? 0n,
+    },
     tariff: defaultTariff(),
-    llmTokens: { input: 0, output: 0, cached: 0 },
+    llmTokens: {
+      input: existing?.llmInputTokens ?? 0,
+      output: existing?.llmOutputTokens ?? 0,
+      cached: existing?.llmCachedTokens ?? 0,
+    },
   });
 
   const revenueMicros = attributeRevenueMicros({

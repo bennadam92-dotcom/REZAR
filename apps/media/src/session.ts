@@ -1,4 +1,6 @@
 import type { WebSocket } from "ws";
+import { DualChannelRecorder, playPaced, type PlaybackHandle } from "@rezar/audio";
+import { agentAudioKey } from "@rezar/storage";
 import {
   detectEscalationRequest,
   TOOL_FILLER_KEY,
@@ -14,6 +16,9 @@ import { loadCallBundle, type CallBundle } from "./load-bundle";
 import { clearBuffer, outboundMedia, type TwilioInbound } from "./protocol";
 import type { StreamTokenClaims } from "./stream-token";
 import { executeTool, isEndDecision, isTransferDecision } from "./tools/index";
+import { AudioCache } from "./audio/cache";
+import { storeRecording } from "./recording/uploader";
+import { objectStore } from "./storage";
 import { TranscriptWriter } from "./transcript-writer";
 
 /**
@@ -37,6 +42,10 @@ import { TranscriptWriter } from "./transcript-writer";
  *  trop long, il attend en silence. */
 const ANNOUNCE_GRACE_MS = 2_500;
 
+/** Un seul cache par machine Fly : le premier appel d'un commerce paie
+ *  l'aller-retour vers R2, les suivants lisent en mémoire. */
+const audioCache = new AudioCache(objectStore());
+
 export class CallSession {
   private readonly startedAt = Date.now();
   private streamSid = "";
@@ -51,6 +60,8 @@ export class CallSession {
   private lastAgentAudioAt = Date.now();
   private lastCallerAudioAt = Date.now();
   private lastCallerSpeechEndedAt: number | null = null;
+  private readonly recorder = new DualChannelRecorder();
+  private playback: PlaybackHandle | null = null;
   private readonly responseLatenciesMs: number[] = [];
   private watchdogTimer: NodeJS.Timeout | null = null;
 
@@ -80,10 +91,13 @@ export class CallSession {
         this.streamSid = message.streamSid;
         await this.bootstrap();
         return;
-      case "media":
+      case "media": {
         this.lastCallerAudioAt = Date.now();
-        this.voice?.sendAudio(Buffer.from(message.media.payload, "base64"));
+        const frame = Buffer.from(message.media.payload, "base64");
+        this.recorder.pushInbound(frame);
+        this.voice?.sendAudio(frame);
         return;
+      }
       case "stop":
         await this.shutdown("caller_hangup");
         return;
@@ -101,7 +115,7 @@ export class CallSession {
     // 1. L'accueil pré-rendu, immédiatement. Il porte l'annonce
     //    d'enregistrement en première phrase : jouée avant tout traitement,
     //    et sans coût de latence puisqu'elle occupe le démarrage de session.
-    void this.playCachedAudio(this.bundle.greetingAudioKey);
+    void this.playCachedAudio("greeting");
     await this.bundle.markRecordingAnnounced();
 
     // 2. La session vocale, pendant que l'accueil se joue.
@@ -128,6 +142,7 @@ export class CallSession {
       handlers: {
         onAudio: (frame) => {
           this.lastAgentAudioAt = Date.now();
+          this.recorder.pushOutbound(frame);
           if (this.lastCallerSpeechEndedAt !== null) {
             this.responseLatenciesMs.push(Date.now() - this.lastCallerSpeechEndedAt);
             this.lastCallerSpeechEndedAt = null;
@@ -138,6 +153,9 @@ export class CallSession {
           // Barge-in : vider le tampon Twilio est ce qui rend l'interruption
           // audible. Sans ce message, l'agent continue de parler.
           this.bargeInCount += 1;
+          // Couper l'accueil pré-rendu AVANT de vider le tampon : sinon le
+          // lecteur continue d'alimenter Twilio et l'appelant n'est pas entendu.
+          this.playback?.cancel();
           this.sendToTwilio(clearBuffer(this.streamSid));
           this.voice?.interrupt();
           void bundle.logEvent("BARGE_IN", this.elapsedMs());
@@ -185,7 +203,7 @@ export class CallSession {
     const fillerKey = TOOL_FILLER_KEY[call.name as ToolName];
     // Phrase d'attente pré-rendue : un humain fait exactement la même chose
     // en consultant son agenda.
-    if (fillerKey) void this.playCachedAudio(`${bundle.audioPrefix}/${fillerKey}`);
+    if (fillerKey) void this.playCachedAudio(fillerKey);
 
     await bundle.logEvent("TOOL_CALL_STARTED", this.elapsedMs(), { tool: call.name });
     const startedAt = Date.now();
@@ -220,7 +238,7 @@ export class CallSession {
     if (this.closing) return;
 
     if (!retryable || this.reconnectUsed) {
-      await this.playCachedAudio(`${this.bundle?.audioPrefix}/filler.apology`);
+      await this.playCachedAudio("filler.apology");
       await this.shutdown("voice_provider_failed");
       return;
     }
@@ -258,10 +276,36 @@ export class CallSession {
     if (this.ws.readyState === this.ws.OPEN) this.ws.send(payload);
   }
 
-  /** Diffuse un audio pré-rendu depuis le cache. Étape 4 : lecture depuis R2
-   *  avec cache mémoire par version de configuration. */
-  private async playCachedAudio(_key: string): Promise<void> {
-    return;
+  /**
+   * Diffuse un clip pré-rendu, cadencé et interruptible.
+   *
+   * Un clip absent n'est pas une erreur : l'agent parlera simplement de
+   * lui-même. Faire échouer un appel parce qu'une phrase d'attente n'a pas été
+   * synthétisée serait absurde.
+   */
+  private async playCachedAudio(clipName: string): Promise<void> {
+    const bundle = this.bundle;
+    if (!bundle || this.closing || !this.streamSid) return;
+
+    const key = agentAudioKey({
+      agencyId: bundle.agencyId,
+      agentConfigVersionId: bundle.agentConfigVersionId,
+      clipName,
+    });
+
+    const frames = await audioCache.get(key);
+    if (!frames) return;
+
+    // Une nouvelle lecture annule la précédente : deux clips simultanés se
+    // superposeraient dans l'oreille de l'appelant.
+    this.playback?.cancel();
+    this.playback = playPaced(frames, (frame) => {
+      const chunk = Buffer.from(frame);
+      this.recorder.pushOutbound(chunk);
+      this.sendToTwilio(outboundMedia(this.streamSid, chunk));
+    });
+
+    await this.playback.done;
   }
 
   private elapsedMs(): number {
@@ -273,7 +317,9 @@ export class CallSession {
     this.closing = true;
     if (this.watchdogTimer) clearInterval(this.watchdogTimer);
 
-    const usage = this.voice?.usage();
+    this.playback?.cancel();
+    const usage = this.voice?.usage() ?? null;
+    const cost = usage ? getVoiceProvider(config.voiceProviderId).estimateCost(usage) : null;
     await this.voice?.close(reason);
     await this.transcripts?.flush();
     this.transcripts?.dispose();
@@ -282,10 +328,48 @@ export class CallSession {
       reason,
       bargeInCount: this.bargeInCount,
       medianResponseLatencyMs: median(this.responseLatenciesMs),
-      usage: usage ?? null,
+      usage,
+      cost,
     });
 
+    // L'enregistrement part APRÈS la finalisation de l'appel : si le dépôt
+    // échoue, l'appel reste consultable avec sa transcription et son résumé.
+    await this.persistRecording();
+
     if (this.ws.readyState === this.ws.OPEN) this.ws.close(1000, reason.slice(0, 120));
+  }
+
+  private async persistRecording(): Promise<void> {
+    const bundle = this.bundle;
+    if (!bundle || bundle.recordingMode === "DISABLED") return;
+
+    const masterKey = process.env["RECORDING_MASTER_KEY"];
+    if (!masterKey) return;
+
+    try {
+      const result = this.recorder.finish();
+      await storeRecording({
+        ctx: bundle.ctx,
+        store: objectStore(),
+        masterKeyBase64: masterKey,
+        encryptionKeyId: process.env["RECORDING_KMS_KEY_ID"] ?? "local",
+        callId: bundle.callId,
+        startedAt: new Date(bundle.callStartedAtMs),
+        retentionDays: bundle.recordingRetentionDays,
+        recording: result,
+      });
+
+      if (result.truncated) {
+        await bundle.logEvent("MEDIA_STREAM_CLOSED", this.elapsedMs(), {
+          recordingTruncated: true,
+        });
+      }
+    } catch (error) {
+      // Un enregistrement perdu ne doit jamais faire échouer un appel réussi.
+      await bundle.logEvent("MEDIA_STREAM_CLOSED", this.elapsedMs(), {
+        recordingError: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 }
 

@@ -10,3 +10,11 @@ export interface SessionUsageLike {
   outputTokens: number;
   cachedTokens: number;
 }
+
+/** Ventilation renvoyée par `VoiceProvider.estimateCost`. */
+export interface VoiceCostLike {
+  sttMicros: bigint;
+  ttsMicros: bigint;
+  llmMicros: bigint;
+  currency: string;
+}

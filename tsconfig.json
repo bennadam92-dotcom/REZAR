@@ -26,6 +26,12 @@
       ],
       "@/*": [
         "./apps/web/src/*"
+      ],
+      "@rezar/audio": [
+        "./packages/audio/src/index.ts"
+      ],
+      "@rezar/storage": [
+        "./packages/storage/src/index.ts"
       ]
     }
   },

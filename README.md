@@ -15,7 +15,8 @@ chaque mois le revenu récupéré.
 | 3 | Squelette du code ([docs](docs/03-squelette.md)) | à valider |
 | 4.1 | Outils de l'agent ([docs](docs/04-outils.md)) | à valider |
 | 4.2 | Pipeline post-appel ([docs](docs/05-post-appel.md)) | à valider |
-| 4.3 | Tableaux de bord | à venir |
+| 4.3 | Module audio ([docs](docs/06-audio.md)) | à valider |
+| 4.4 | Tableaux de bord | à venir |
 
 ## Stack
 
@@ -31,8 +32,8 @@ npx prisma generate
 npx prisma migrate deploy
 psql "$DATABASE_URL" -f prisma/tests/rls-isolation.test.sql
 
-npm test                      # 167 tests purs
-npm run test:integration      # 42 tests, requiert DATABASE_URL
+npm test                      # 214 tests purs, aucune dépendance
+npm run test:integration      # 47 tests, requiert DATABASE_URL
 npm run typecheck
 npm run dev:web               # Next.js  → Vercel
 npm run dev:media             # WebSocket → Fly.io
@@ -45,6 +46,8 @@ npm run dev:media             # WebSocket → Fly.io
 | `packages/core` | Domaine pur : heures, triage, garde-fous, revenu récupéré, prompt |
 | `packages/db` | `withTenant()` — le contexte RLS, seule porte vers les données |
 | `packages/voice` | `VoiceProvider` — la frontière fournisseur |
+| `packages/audio` | μ-law, WAV, enregistreur bicanal, lecteur cadencé |
+| `packages/storage` | Chiffrement enveloppe, signature S3, client R2 |
 | `apps/web` | Next.js : tableaux de bord et webhooks |
 | `apps/media` | Serveur WebSocket temps réel |
 

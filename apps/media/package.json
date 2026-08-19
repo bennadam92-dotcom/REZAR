@@ -12,7 +12,12 @@
     "@rezar/db": "*",
     "@rezar/voice": "*",
     "jose": "^6.1.0",
-    "ws": "^8.18.3"
+    "ws": "^8.18.3",
+    "@rezar/audio": "*",
+    "@rezar/storage": "*"
   },
-  "devDependencies": { "@types/ws": "^8.18.1", "tsx": "^4.20.6" }
+  "devDependencies": {
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.20.6"
+  }
 }

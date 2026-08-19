@@ -12,6 +12,8 @@ export default defineConfig({
       "@rezar/core": resolve("./packages/core/src/index.ts"),
       "@rezar/db": resolve("./packages/db/src/index.ts"),
       "@rezar/voice": resolve("./packages/voice/src/index.ts"),
+      "@rezar/audio": resolve("./packages/audio/src/index.ts"),
+      "@rezar/storage": resolve("./packages/storage/src/index.ts"),
     },
   },
   test: {

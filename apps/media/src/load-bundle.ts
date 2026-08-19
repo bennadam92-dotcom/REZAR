@@ -12,7 +12,7 @@ import {
 import { withTenant } from "@rezar/db";
 import type { CalendarConnectionRef } from "./calendar/external";
 import type { StreamTokenClaims } from "./stream-token";
-import type { SessionUsageLike } from "./types";
+import type { SessionUsageLike, VoiceCostLike } from "./types";
 
 /**
  * Tout ce dont un appel a besoin, chargé une fois au décrochage.
@@ -86,8 +86,9 @@ export interface CallBundle {
   calendarConnections: CalendarConnectionRef[];
   isAfterHours: boolean;
 
-  audioPrefix: string;
-  greetingAudioKey: string;
+  agentConfigVersionId: string;
+  recordingMode: "DISABLED" | "ANNOUNCE_ONLY" | "ANNOUNCE_AND_CONSENT";
+  recordingRetentionDays: number;
   state: CallState;
 
   logEvent(type: string, atMs: number, payload?: Record<string, unknown>): Promise<void>;
@@ -97,6 +98,9 @@ export interface CallBundle {
     bargeInCount: number;
     medianResponseLatencyMs: number | null;
     usage: SessionUsageLike | null;
+    /** Ventilation calculée par le fournisseur vocal lui-même : lui seul
+     *  connaît ses tarifs et sa façon de compter. */
+    cost: VoiceCostLike | null;
   }): Promise<void>;
 }
 
@@ -120,6 +124,8 @@ export async function loadCallBundle(claims: StreamTokenClaims): Promise<CallBun
             ownerPhoneE164: true,
             averageJobValueCents: true,
             emergencyJobValueCents: true,
+            recordingMode: true,
+            recordingRetentionDays: true,
             agentConfig: {
               select: {
                 voiceId: true,
@@ -265,8 +271,9 @@ export async function loadCallBundle(claims: StreamTokenClaims): Promise<CallBun
     ),
     isAfterHours: isAfterHours(new Date(), b.timezone, openingHours, hoursExceptions),
 
-    audioPrefix: `agent-audio/${versionId}`,
-    greetingAudioKey: `agent-audio/${versionId}/greeting`,
+    agentConfigVersionId: versionId,
+    recordingMode: b.recordingMode,
+    recordingRetentionDays: b.recordingRetentionDays,
     state: {
       serviceId: null,
       urgency: null,
@@ -311,6 +318,38 @@ export async function loadCallBundle(claims: StreamTokenClaims): Promise<CallBun
             medianResponseLatencyMs: input.medianResponseLatencyMs,
           },
         });
+
+        // L'usage du fournisseur vocal n'existe QUE dans ce processus : la
+        // session se ferme, les compteurs disparaissent. On les écrit ici,
+        // et le pipeline post-appel complète les autres postes sans les
+        // écraser. Sans cette écriture, la marge par appel reste aveugle sur
+        // son poste le plus cher.
+        if (input.usage && input.cost) {
+          await db.callCost.upsert({
+            where: { callId: claims.callId },
+            create: {
+              agencyId: claims.agencyId,
+              businessId: claims.businessId,
+              callId: claims.callId,
+              sttMicros: input.cost.sttMicros,
+              ttsMicros: input.cost.ttsMicros,
+              llmMicros: input.cost.llmMicros,
+              llmInputTokens: input.usage.inputTokens,
+              llmOutputTokens: input.usage.outputTokens,
+              llmCachedTokens: input.usage.cachedTokens,
+              currency: input.cost.currency,
+            },
+            update: {
+              sttMicros: input.cost.sttMicros,
+              ttsMicros: input.cost.ttsMicros,
+              llmMicros: input.cost.llmMicros,
+              llmInputTokens: input.usage.inputTokens,
+              llmOutputTokens: input.usage.outputTokens,
+              llmCachedTokens: input.usage.cachedTokens,
+              currency: input.cost.currency,
+            },
+          });
+        }
       }).catch(() => undefined);
     },
   };

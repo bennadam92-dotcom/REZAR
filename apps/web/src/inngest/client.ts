@@ -7,6 +7,7 @@ type Events = {
   "report/monthly.generate": { data: { businessId: string; periodStart: string } };
   "usage/period.rollup": { data: { businessId: string; periodStart: string } };
   "retention/purge.due": { data: { before: string } };
+  "agent-config/published": { data: { agentConfigVersionId: string } };
   "billing/usage.report": { data: { agencyId: string; periodStart: string } };
 };
 

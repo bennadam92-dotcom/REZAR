@@ -16,6 +16,8 @@ declare global {
   var __rezarPrisma: PrismaClient | undefined;
 }
 
+let instance: PrismaClient | null = null;
+
 function create(): PrismaClient {
   const connectionString = process.env["DATABASE_URL"];
   if (!connectionString) {
@@ -27,8 +29,27 @@ function create(): PrismaClient {
   });
 }
 
-export const prisma: PrismaClient = globalThis.__rezarPrisma ?? create();
-
-if (process.env["NODE_ENV"] !== "production") {
-  globalThis.__rezarPrisma = prisma;
+function client(): PrismaClient {
+  if (globalThis.__rezarPrisma) return globalThis.__rezarPrisma;
+  if (!instance) {
+    instance = create();
+    if (process.env["NODE_ENV"] !== "production") globalThis.__rezarPrisma = instance;
+  }
+  return instance;
 }
+
+/**
+ * Instanciation paresseuse.
+ *
+ * Importer ce module ne doit PAS exiger une base de données. Sans cela, tout
+ * fichier qui importe `@rezar/db` — même sans jamais l'utiliser — refuse de se
+ * charger hors production, et les tests purs deviennent impossibles à lancer
+ * sans un PostgreSQL en marche.
+ */
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    const actual = client() as unknown as Record<string | symbol, unknown>;
+    const value = actual[property];
+    return typeof value === "function" ? value.bind(actual) : value;
+  },
+});

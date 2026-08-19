@@ -1,4 +1,5 @@
 import { withPlatform } from "@rezar/db";
+import { objectStore } from "@/lib/storage";
 import { inngest } from "../client";
 
 /**
@@ -19,16 +20,28 @@ export async function purgeDueRecordings(now: Date, limit = 500): Promise<number
       take: limit,
     });
 
+    const store = objectStore();
+    let purged = 0;
+
     for (const recording of due) {
-      // TODO(module audio) : suppression de l'objet dans R2 AVANT de marquer
-      // la ligne. Marquer d'abord créerait un fichier que plus rien ne
-      // référence, donc impossible à purger ensuite.
+      // L'objet part du stockage AVANT que la ligne ne soit marquée. Marquer
+      // d'abord laisserait, en cas d'échec, un fichier que plus rien ne
+      // référence — donc impossible à purger, et la rétention promise au
+      // client ne serait pas tenue.
+      try {
+        if (recording.storageKey) await store.delete(recording.storageKey);
+      } catch {
+        // La ligne reste en attente : la purge de demain réessaiera.
+        continue;
+      }
+
       await db.recording.update({
         where: { id: recording.id },
         data: { purgedAt: now, storageKey: "" },
       });
+      purged += 1;
     }
-    return due.length;
+    return purged;
   });
 }
 
