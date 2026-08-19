@@ -12,7 +12,7 @@ chaque mois le revenu récupéré.
 |---|---|---|
 | 1 | Modèle de données ([docs](docs/01-modele-de-donnees.md)) | à valider |
 | 2 | Flux d'appel de bout en bout ([docs](docs/02-flux-appel.md)) | à valider |
-| 3 | Squelette du code | à venir |
+| 3 | Squelette du code ([docs](docs/03-squelette.md)) | à valider |
 | 4 | Implémentation | à venir |
 
 ## Stack
@@ -24,10 +24,26 @@ Twilio · Stripe Billing · Vercel
 
 ```bash
 npm install
-cp .env.example .env          # renseigner DATABASE_URL
+cp .env.example .env          # renseigner au minimum DATABASE_URL
+npx prisma generate
 npx prisma migrate deploy
 psql "$DATABASE_URL" -f prisma/tests/rls-isolation.test.sql
+
+npm test                      # 62 tests, domaine pur
+npm run typecheck
+npm run dev:web               # Next.js  → Vercel
+npm run dev:media             # WebSocket → Fly.io
 ```
+
+## Structure
+
+| Dossier | Rôle |
+|---|---|
+| `packages/core` | Domaine pur : heures, triage, garde-fous, revenu récupéré, prompt |
+| `packages/db` | `withTenant()` — le contexte RLS, seule porte vers les données |
+| `packages/voice` | `VoiceProvider` — la frontière fournisseur |
+| `apps/web` | Next.js : tableaux de bord et webhooks |
+| `apps/media` | Serveur WebSocket temps réel |
 
 `legacy/` contient le prototype Python antérieur, conservé pour référence et
 hors du périmètre de la nouvelle architecture.

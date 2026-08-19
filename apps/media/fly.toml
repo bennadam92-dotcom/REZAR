@@ -1,0 +1,32 @@
+# Serveur média temps réel. Région yyz : au plus près des points d'entrée
+# Twilio canadiens — chaque milliseconde compte sur un budget de 800 ms.
+app = "rezar-media"
+primary_region = "yyz"
+
+[build]
+  builder = "heroku/builder:24"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Machines toujours démarrées : un démarrage à froid sur un appel entrant
+  # coûterait plusieurs secondes de silence à l'appelant.
+  auto_stop_machines = false
+  auto_start_machines = false
+  min_machines_running = 2
+
+[[http_service.checks]]
+  grace_period = "10s"
+  interval = "15s"
+  method = "GET"
+  path = "/health"
+  timeout = "3s"
+
+[deploy]
+  # Drainage plutôt que reprise d'état : une machine en cours de remplacement
+  # finit ses appels avant de s'arrêter.
+  strategy = "bluegreen"
+
+[env]
+  PORT = "8080"
+  NODE_ENV = "production"

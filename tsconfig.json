@@ -1,0 +1,46 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "jsx": "preserve",
+    "paths": {
+      "@rezar/core": [
+        "./packages/core/src/index.ts"
+      ],
+      "@rezar/core/*": [
+        "./packages/core/src/*"
+      ],
+      "@rezar/db": [
+        "./packages/db/src/index.ts"
+      ],
+      "@rezar/db/*": [
+        "./packages/db/src/*"
+      ],
+      "@rezar/voice": [
+        "./packages/voice/src/index.ts"
+      ],
+      "@rezar/voice/*": [
+        "./packages/voice/src/*"
+      ],
+      "@/*": [
+        "./apps/web/src/*"
+      ]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts",
+    "apps/*/src/**/*.ts",
+    "apps/*/src/**/*.tsx",
+    "apps/*/test/**/*.ts",
+    "*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/generated/**",
+    "**/.next/**",
+    "legacy/**"
+  ]
+}

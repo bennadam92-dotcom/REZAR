@@ -1,0 +1,9 @@
+{
+  "name": "@rezar/voice",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" },
+  "dependencies": { "@rezar/core": "*", "ws": "^8.18.3" },
+  "devDependencies": { "@types/ws": "^8.18.1" }
+}

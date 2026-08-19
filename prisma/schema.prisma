@@ -9,7 +9,7 @@
 
 generator client {
   provider        = "prisma-client"
-  output          = "../src/generated/prisma"
+  output          = "../packages/db/src/generated/prisma"
   previewFeatures = ["postgresqlExtensions"]
 }
 
