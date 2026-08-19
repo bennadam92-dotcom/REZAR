@@ -14,7 +14,7 @@
     "db:generate": "prisma generate",
     "dev:web": "npm run dev --workspace @rezar/web",
     "dev:media": "npm run dev --workspace @rezar/media",
-    "test:integration": "vitest run apps/media"
+    "test:integration": "vitest run apps/media apps/web/test/post-call.integration.test.ts apps/web/test/delivery.integration.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

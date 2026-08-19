@@ -3,6 +3,7 @@ import { EventSchemas, Inngest } from "inngest";
 type Events = {
   "call/completed": { data: { callId: string; providerCallSid: string } };
   "call/recording.ready": { data: { callId: string; storageKey: string } };
+  "call/messages.queued": { data: { callId: string; agencyId: string; businessId: string } };
   "report/monthly.generate": { data: { businessId: string; periodStart: string } };
   "usage/period.rollup": { data: { businessId: string; periodStart: string } };
   "retention/purge.due": { data: { before: string } };
