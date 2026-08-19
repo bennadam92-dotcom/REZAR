@@ -11,7 +11,7 @@ chaque mois le revenu récupéré.
 | Étape | Sujet | État |
 |---|---|---|
 | 1 | Modèle de données ([docs](docs/01-modele-de-donnees.md)) | à valider |
-| 2 | Flux d'appel de bout en bout | à venir |
+| 2 | Flux d'appel de bout en bout ([docs](docs/02-flux-appel.md)) | à valider |
 | 3 | Squelette du code | à venir |
 | 4 | Implémentation | à venir |
 
