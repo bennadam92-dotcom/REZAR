@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.env
+.env.local
+.env*.local
+src/generated/
+*.log
+.DS_Store
+legacy/reza.db
+legacy/.secret
+legacy/stripe_config.json
+legacy/email_config.json

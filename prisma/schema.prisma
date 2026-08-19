@@ -1,0 +1,1538 @@
+// =============================================================================
+// REZAR — Réceptionniste IA téléphonique en marque blanche
+// Schéma de données — Étape 1
+//
+// Hiérarchie d'isolation : Platform > Agency > Business
+// Toute table portant des données locataires porte `agencyId` (dénormalisé) ET,
+// quand la donnée est propre à un commerce, `businessId`. Voir docs/01-*.md.
+// =============================================================================
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+// Prisma 7 : les URLs de connexion vivent dans prisma.config.ts, plus ici.
+datasource db {
+  provider   = "postgresql"
+  extensions = [pgcrypto, citext]
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum MembershipRole {
+  PLATFORM_ADMIN // moi — support, facturation, accès transverse (journalisé)
+  AGENCY_OWNER // propriétaire de l'agence, facturation
+  AGENCY_ADMIN // gère tous les commerces de l'agence
+  AGENCY_MEMBER // lecture + opérations, pas de facturation
+  BUSINESS_OWNER // propriétaire du commerce, reçoit les résumés et rapports
+  BUSINESS_STAFF // lecture des appels et RDV de son commerce
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum AgencyStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+  CANCELLED
+}
+
+enum BusinessStatus {
+  DRAFT // créé, pas encore de numéro ni de config publiée
+  ONBOARDING // numéro provisionné, config en cours
+  ACTIVE // l'IA répond
+  PAUSED // l'IA ne répond plus, renvoi direct
+  ARCHIVED
+}
+
+enum Locale {
+  FR_CA
+  EN_CA
+  FR_FR
+  EN_US
+}
+
+enum PhoneProvider {
+  TWILIO
+  TELNYX
+  VONAGE
+}
+
+enum PhoneNumberStatus {
+  POOL // détenu par la plateforme, non assigné
+  ASSIGNED
+  PORT_PENDING
+  RELEASING
+  RELEASED
+}
+
+enum ProvisioningMode {
+  NEW_NUMBER // numéro neuf acheté chez le fournisseur
+  FORWARDED // le commerce garde son numéro et renvoie vers le nôtre
+  PORTED // le numéro existant a été porté chez nous
+}
+
+enum ForwardingTrigger {
+  NO_ANSWER
+  BUSY
+  NO_ANSWER_AND_BUSY
+  ALWAYS
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND_CALLBACK
+  TRANSFER_LEG
+}
+
+enum CallStatus {
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  NO_ANSWER
+  BUSY
+  CANCELED
+}
+
+enum CallOutcome {
+  APPOINTMENT_BOOKED
+  QUALIFIED_LEAD // qualifié, rappel humain demandé
+  TRANSFERRED_TO_HUMAN
+  VOICEMAIL_TAKEN
+  INFO_ONLY // question répondue, pas d'intention commerciale
+  SPAM_OR_ROBOCALL
+  ABANDONED // l'appelant a raccroché avant qualification
+  FAILED_FALLBACK // l'IA a planté, repli déclenché
+  UNKNOWN
+}
+
+enum UrgencyLevel {
+  EMERGENCY // transfert immédiat selon les règles du commerce
+  URGENT // à traiter aujourd'hui
+  STANDARD
+  LOW
+}
+
+enum CallEventType {
+  CALL_RECEIVED
+  RECORDING_ANNOUNCEMENT_PLAYED
+  MEDIA_STREAM_OPENED
+  MEDIA_STREAM_CLOSED
+  AGENT_READY
+  LANGUAGE_DETECTED
+  USER_UTTERANCE
+  AGENT_UTTERANCE
+  BARGE_IN
+  TOOL_CALL_STARTED
+  TOOL_CALL_SUCCEEDED
+  TOOL_CALL_FAILED
+  GUARDRAIL_BLOCKED
+  ESCALATION_REQUESTED
+  TRANSFER_ATTEMPTED
+  TRANSFER_CONNECTED
+  TRANSFER_FAILED
+  FALLBACK_TRIGGERED
+  VOICEMAIL_STARTED
+  HANGUP
+}
+
+enum SpeakerRole {
+  CALLER
+  AGENT
+  HUMAN_AGENT // le propriétaire après transfert
+  SYSTEM
+}
+
+enum RecordingMode {
+  DISABLED
+  ANNOUNCE_ONLY // « cet appel est enregistré » — consentement implicite
+  ANNOUNCE_AND_CONSENT // exige un « oui » avant de démarrer l'enregistrement
+}
+
+enum KnowledgeItemType {
+  FAQ
+  POLICY
+  SERVICE_NOTE
+  PRICING_RULE
+  FORBIDDEN_CLAIM // ce que l'IA n'a PAS le droit de promettre
+  ESCALATION_NOTE
+}
+
+enum PriceDisclosurePolicy {
+  NEVER // l'IA ne donne aucun prix
+  RANGE_ONLY // fourchette, jamais de prix ferme
+  EXACT_ALLOWED // prix ferme autorisé (forfait fixe)
+}
+
+enum AppointmentStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  RESCHEDULED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum CalendarProvider {
+  GOOGLE
+  MICROSOFT
+  CALDAV
+  INTERNAL // agenda interne Rezar, sans synchro externe
+}
+
+enum CalendarConnectionStatus {
+  ACTIVE
+  NEEDS_REAUTH
+  ERROR
+  DISCONNECTED
+}
+
+enum MessageChannel {
+  SMS
+  EMAIL
+  VOICE_CALLBACK
+}
+
+enum MessageDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+  BOUNCED
+  UNDELIVERED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+  UNPAID
+}
+
+enum UsageMetric {
+  VOICE_MINUTES
+  SMS_SEGMENTS
+  PHONE_NUMBER_MONTHS
+}
+
+enum ReportStatus {
+  PENDING
+  GENERATING
+  READY
+  SENT
+  FAILED
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+  DISCARDED // signature invalide ou événement non pertinent
+}
+
+enum DomainStatus {
+  PENDING_DNS
+  VERIFYING
+  ACTIVE
+  FAILED
+}
+
+enum DomainKind {
+  APP // tableau de bord en marque blanche
+  REPORTS // liens de rapports et d'enregistrements
+  EMAIL // domaine expéditeur (DKIM/SPF)
+}
+
+// =============================================================================
+// NIVEAU 0 — PLATEFORME
+// Tables globales, sans agencyId. Lecture seule pour les locataires.
+// =============================================================================
+
+/// Catalogue des offres vendues aux agences. Le prix de revente au commerce
+/// est fixé par l'agence, hors de notre système.
+model Plan {
+  id                         String   @id @default(uuid(7)) @db.Uuid
+  code                       String   @unique // "starter", "growth", "scale"
+  name                       String
+  description                String?
+  isPublic                   Boolean  @default(true) @map("is_public")
+  // Stripe — aucun numéro de carte ne transite jamais par nos serveurs.
+  stripeProductId            String?  @map("stripe_product_id")
+  stripeBasePriceId          String?  @map("stripe_base_price_id") // abonnement plateforme, mensuel
+  stripePerBusinessPriceId   String?  @map("stripe_per_business_price_id") // licence par commerce actif (quantité)
+  stripeOverageMeterId       String?  @map("stripe_overage_meter_id") // minutes en dépassement, facturation à l'usage
+  basePriceCents             Int      @default(0) @map("base_price_cents")
+  perBusinessPriceCents      Int      @default(0) @map("per_business_price_cents")
+  includedMinutesPerBusiness Int      @default(0) @map("included_minutes_per_business")
+  overagePerMinuteCents      Int      @default(0) @map("overage_per_minute_cents")
+  maxBusinesses              Int?     @map("max_businesses") // null = illimité
+  currency                   String   @default("CAD")
+  createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+/// Identité globale. L'email est unique au niveau plateforme : une même personne
+/// (ex. un propriétaire servi par deux agences) a UN compte et N adhésions.
+model User {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  email               String    @unique @db.Citext
+  emailVerifiedAt     DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  name                String?
+  phoneE164           String?   @map("phone_e164")
+  passwordHash        String?   @map("password_hash") // argon2id ; null si connexion par lien magique / OAuth
+  imageUrl            String?   @map("image_url")
+  locale              Locale    @default(FR_CA)
+  timezone            String    @default("America/Toronto")
+  lastLoginAt         DateTime? @map("last_login_at") @db.Timestamptz(3)
+  mfaSecretCiphertext Bytes?    @map("mfa_secret_ciphertext")
+  mfaEnabledAt        DateTime? @map("mfa_enabled_at") @db.Timestamptz(3)
+  isPlatformAdmin     Boolean   @default(false) @map("is_platform_admin")
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships         Membership[]
+  authAccounts        AuthAccount[]
+  authSessions        AuthSession[]
+  invitationsSent     Invitation[]  @relation("InvitationInviter")
+  invitationsAccepted Invitation[]  @relation("InvitationAcceptor")
+  auditLogs           AuditLog[]
+
+  @@index([deletedAt])
+  @@map("users")
+}
+
+/// Comptes OAuth (Auth.js). Séparé de User pour supporter Google/Microsoft SSO.
+model AuthAccount {
+  id                     String  @id @default(uuid(7)) @db.Uuid
+  userId                 String  @map("user_id") @db.Uuid
+  provider               String
+  providerAccountId      String  @map("provider_account_id")
+  accessTokenCiphertext  Bytes?  @map("access_token_ciphertext")
+  refreshTokenCiphertext Bytes?  @map("refresh_token_ciphertext")
+  expiresAt              Int?    @map("expires_at")
+  scope                  String?
+  tokenType              String? @map("token_type")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+model AuthSession {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id") @db.Uuid
+  /// Adhésion active de la session : une session = un contexte locataire.
+  /// Changer d'agence force une nouvelle session (pas de fuite inter-locataire).
+  membershipId String?  @map("membership_id") @db.Uuid
+  ipAddress    String?  @map("ip_address")
+  userAgent    String?  @map("user_agent")
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  membership Membership? @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model VerificationToken {
+  identifier String
+  tokenHash  String   @unique @map("token_hash")
+  purpose    String   @default("magic_link") // magic_link | email_verify | password_reset
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([identifier, tokenHash])
+  @@map("verification_tokens")
+}
+
+// =============================================================================
+// NIVEAU 1 — AGENCE (locataire racine)
+// =============================================================================
+
+model Agency {
+  id                  String       @id @default(uuid(7)) @db.Uuid
+  /// Sous-domaine réservé sur notre domaine racine, avant domaine personnalisé.
+  slug                String       @unique
+  name                String
+  legalName           String?      @map("legal_name")
+  status              AgencyStatus @default(TRIALING)
+  supportEmail        String?      @map("support_email") @db.Citext
+  supportPhoneE164    String?      @map("support_phone_e164")
+  defaultLocale       Locale       @default(FR_CA) @map("default_locale")
+  defaultTimezone     String       @default("America/Toronto") @map("default_timezone")
+  currency            String       @default("CAD")
+  /// Juridiction par défaut appliquée aux nouveaux commerces (règles d'enregistrement).
+  defaultJurisdiction String       @default("CA-QC") @map("default_jurisdiction")
+  stripeCustomerId    String?      @unique @map("stripe_customer_id")
+  trialEndsAt         DateTime?    @map("trial_ends_at") @db.Timestamptz(3)
+  suspendedAt         DateTime?    @map("suspended_at") @db.Timestamptz(3)
+  deletedAt           DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  businesses     Business[]
+  memberships    Membership[]
+  invitations    Invitation[]
+  brands         Brand[]
+  domains        CustomDomain[]
+  phoneNumbers   PhoneNumber[]
+  subscription   Subscription?
+  invoices       Invoice[]
+  apiKeys        ApiKey[]
+  auditLogs      AuditLog[]
+  usagePeriods   UsagePeriod[]
+  calls          Call[]
+  appointments   Appointment[]
+  messages       Message[]
+  monthlyReports MonthlyReport[]
+  leads          Lead[]
+  contacts       Contact[]
+
+  @@index([status])
+  @@index([deletedAt])
+  @@map("agencies")
+}
+
+/// Marque blanche. Une ligne par agence (businessId = null) et, en option,
+/// une surcharge par commerce. Résolution : commerce ?? agence ?? défaut plateforme.
+/// Contrainte « une seule marque par défaut par agence » = index unique partiel
+/// (WHERE business_id IS NULL) posé en migration SQL.
+model Brand {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  agencyId         String   @map("agency_id") @db.Uuid
+  businessId       String?  @unique @map("business_id") @db.Uuid
+  displayName      String   @map("display_name")
+  logoUrl          String?  @map("logo_url")
+  logoDarkUrl      String?  @map("logo_dark_url")
+  faviconUrl       String?  @map("favicon_url")
+  primaryColor     String   @default("#4F46E5") @map("primary_color")
+  accentColor      String   @default("#0EA5E9") @map("accent_color")
+  backgroundColor  String   @default("#FFFFFF") @map("background_color")
+  textColor        String   @default("#0F172A") @map("text_color")
+  fontFamily       String?  @map("font_family")
+  // Expéditeurs — le commerce ne doit jamais voir le nom de la plateforme.
+  emailFromName    String   @map("email_from_name")
+  emailFromAddress String   @map("email_from_address") @db.Citext
+  emailReplyTo     String?  @map("email_reply_to") @db.Citext
+  smsSenderId      String?  @map("sms_sender_id")
+  supportUrl       String?  @map("support_url")
+  termsUrl         String?  @map("terms_url")
+  privacyUrl       String?  @map("privacy_url")
+  reportFooterText String?  @map("report_footer_text")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency   Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId])
+  @@map("brands")
+}
+
+model CustomDomain {
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  agencyId           String       @map("agency_id") @db.Uuid
+  hostname           String       @unique
+  kind               DomainKind   @default(APP)
+  status             DomainStatus @default(PENDING_DNS)
+  verificationToken  String?      @map("verification_token")
+  /// Enregistrements DNS attendus, rendus tels quels dans l'interface.
+  expectedDnsRecords Json?        @map("expected_dns_records")
+  lastCheckedAt      DateTime?    @map("last_checked_at") @db.Timestamptz(3)
+  verifiedAt         DateTime?    @map("verified_at") @db.Timestamptz(3)
+  errorMessage       String?      @map("error_message")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId, kind])
+  @@map("custom_domains")
+}
+
+/// Rattachement d'un utilisateur à une agence et, optionnellement, à UN commerce.
+/// businessId = null  → accès à tous les commerces de l'agence (rôles AGENCY_*).
+/// businessId ≠ null  → accès strictement limité à ce commerce (rôles BUSINESS_*).
+model Membership {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  agencyId   String           @map("agency_id") @db.Uuid
+  businessId String?          @map("business_id") @db.Uuid
+  role       MembershipRole
+  status     MembershipStatus @default(ACTIVE)
+  invitedAt  DateTime?        @map("invited_at") @db.Timestamptz(3)
+  acceptedAt DateTime?        @map("accepted_at") @db.Timestamptz(3)
+  revokedAt  DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agency   Agency        @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business Business?     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sessions AuthSession[]
+
+  @@unique([userId, agencyId, businessId])
+  @@index([agencyId, role])
+  @@index([businessId])
+  @@map("memberships")
+}
+
+model Invitation {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  agencyId         String         @map("agency_id") @db.Uuid
+  businessId       String?        @map("business_id") @db.Uuid
+  email            String         @db.Citext
+  role             MembershipRole
+  tokenHash        String         @unique @map("token_hash")
+  expiresAt        DateTime       @map("expires_at") @db.Timestamptz(3)
+  invitedByUserId  String?        @map("invited_by_user_id") @db.Uuid
+  acceptedByUserId String?        @map("accepted_by_user_id") @db.Uuid
+  acceptedAt       DateTime?      @map("accepted_at") @db.Timestamptz(3)
+  revokedAt        DateTime?      @map("revoked_at") @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  agency     Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business   Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invitedBy  User?     @relation("InvitationInviter", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+  acceptedBy User?     @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([agencyId, email])
+  @@map("invitations")
+}
+
+/// Clé d'API agence (intégrations, provisionnement en masse). Jamais stockée en clair.
+model ApiKey {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  agencyId   String    @map("agency_id") @db.Uuid
+  name       String
+  prefix     String    @unique // 8 premiers caractères, affichés dans l'UI
+  keyHash    String    @unique @map("key_hash")
+  scopes     String[]  @default([])
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId])
+  @@map("api_keys")
+}
+
+// =============================================================================
+// NIVEAU 2 — COMMERCE
+// =============================================================================
+
+model Business {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  agencyId         String         @map("agency_id") @db.Uuid
+  slug             String
+  name             String
+  legalName        String?        @map("legal_name")
+  vertical         String? // "plomberie", "garage", "veterinaire"…
+  status           BusinessStatus @default(DRAFT)
+  timezone         String         @default("America/Toronto")
+  primaryLocale    Locale         @default(FR_CA) @map("primary_locale")
+  /// Langues que l'agent peut parler ; la détection choisit dans cette liste.
+  supportedLocales Locale[]       @default([FR_CA, EN_CA]) @map("supported_locales")
+  currency         String         @default("CAD")
+
+  addressLine1    String?  @map("address_line1")
+  addressLine2    String?  @map("address_line2")
+  city            String?
+  region          String?
+  postalCode      String?  @map("postal_code")
+  country         String   @default("CA")
+  latitude        Decimal? @db.Decimal(9, 6)
+  longitude       Decimal? @db.Decimal(9, 6)
+  websiteUrl      String?  @map("website_url")
+  publicPhoneE164 String?  @map("public_phone_e164") // numéro affiché publiquement par le commerce
+  ownerEmail      String?  @map("owner_email") @db.Citext
+  ownerPhoneE164  String?  @map("owner_phone_e164")
+
+  // --- Économie : sert au calcul du revenu récupéré des rapports ---
+  averageJobValueCents       Int     @default(0) @map("average_job_value_cents") // saisi à la configuration
+  emergencyJobValueCents     Int?    @map("emergency_job_value_cents")
+  closeRateBasisPoints       Int     @default(10000) @map("close_rate_basis_points") // 10000 = 100 % ; prudence configurable
+  countAfterHoursAsRecovered Boolean @default(true) @map("count_after_hours_as_recovered")
+
+  // --- Conformité ---
+  jurisdiction            String        @default("CA-QC")
+  recordingMode           RecordingMode @default(ANNOUNCE_ONLY) @map("recording_mode")
+  recordingAnnouncementFr String?       @map("recording_announcement_fr")
+  recordingAnnouncementEn String?       @map("recording_announcement_en")
+  recordingRetentionDays  Int           @default(90) @map("recording_retention_days") // 30 | 90 | 365
+  transcriptRetentionDays Int           @default(365) @map("transcript_retention_days")
+  piiRedactionEnabled     Boolean       @default(true) @map("pii_redaction_enabled")
+
+  activeAgentConfigVersionId String? @unique @map("active_agent_config_version_id") @db.Uuid
+
+  activatedAt DateTime? @map("activated_at") @db.Timestamptz(3)
+  pausedAt    DateTime? @map("paused_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency                   Agency              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  activeAgentConfigVersion AgentConfigVersion? @relation("ActiveAgentConfig", fields: [activeAgentConfigVersionId], references: [id], onDelete: SetNull)
+
+  brandOverride       Brand?
+  memberships         Membership[]
+  invitations         Invitation[]
+  phoneNumbers        PhoneNumber[]
+  openingHours        OpeningHour[]
+  hoursExceptions     HoursException[]
+  serviceAreas        ServiceArea[]
+  services            ServiceOffering[]
+  knowledgeItems      KnowledgeItem[]
+  escalationRules     EscalationRule[]
+  agentConfig         AgentConfig?
+  agentConfigVersions AgentConfigVersion[] @relation("BusinessAgentConfigVersions")
+  staffMembers        StaffMember[]
+  calendarConnections CalendarConnection[]
+  contacts            Contact[]
+  calls               Call[]
+  leads               Lead[]
+  appointments        Appointment[]
+  messages            Message[]
+  usagePeriods        UsagePeriod[]
+  monthlyReports      MonthlyReport[]
+  auditLogs           AuditLog[]
+
+  @@unique([agencyId, slug])
+  @@index([agencyId, status])
+  @@index([deletedAt])
+  @@map("businesses")
+}
+
+model OpeningHour {
+  id                String  @id @default(uuid(7)) @db.Uuid
+  agencyId          String  @map("agency_id") @db.Uuid
+  businessId        String  @map("business_id") @db.Uuid
+  /// 0 = dimanche … 6 = samedi
+  dayOfWeek         Int     @map("day_of_week")
+  /// Minutes depuis minuit, dans le fuseau du commerce.
+  opensAtMin        Int     @map("opens_at_min")
+  closesAtMin       Int     @map("closes_at_min")
+  /// Distingue « ouvert au public » de « joignable pour les urgences ».
+  isEmergencyWindow Boolean @default(false) @map("is_emergency_window")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, dayOfWeek])
+  @@map("opening_hours")
+}
+
+model HoursException {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  agencyId    String   @map("agency_id") @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  date        DateTime @db.Date
+  isClosed    Boolean  @default(true) @map("is_closed")
+  opensAtMin  Int?     @map("opens_at_min")
+  closesAtMin Int?     @map("closes_at_min")
+  label       String? // "Fête du Travail", "Vacances de la construction"
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, date])
+  @@map("hours_exceptions")
+}
+
+model ServiceArea {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  agencyId        String   @map("agency_id") @db.Uuid
+  businessId      String   @map("business_id") @db.Uuid
+  label           String
+  /// Trois modes de description, exclusifs : préfixes postaux, villes, ou rayon.
+  postalPrefixes  String[] @default([]) @map("postal_prefixes")
+  cities          String[] @default([])
+  centerLatitude  Decimal? @map("center_latitude") @db.Decimal(9, 6)
+  centerLongitude Decimal? @map("center_longitude") @db.Decimal(9, 6)
+  radiusKm        Int?     @map("radius_km")
+  /// Hors zone : l'IA le dit et propose un rappel plutôt que de refuser sèchement.
+  isServed        Boolean  @default(true) @map("is_served")
+  travelFeeCents  Int?     @map("travel_fee_cents")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@map("service_areas")
+}
+
+model ServiceOffering {
+  id                  String                @id @default(uuid(7)) @db.Uuid
+  agencyId            String                @map("agency_id") @db.Uuid
+  businessId          String                @map("business_id") @db.Uuid
+  name                String
+  description         String?
+  /// Ce que l'IA a le droit de dire sur le prix. Garde-fou contractuel.
+  priceDisclosure     PriceDisclosurePolicy @default(RANGE_ONLY) @map("price_disclosure")
+  priceMinCents       Int?                  @map("price_min_cents")
+  priceMaxCents       Int?                  @map("price_max_cents")
+  priceNote           String?               @map("price_note") // "avant taxes, déplacement en sus"
+  durationMinutes     Int                   @default(60) @map("duration_minutes")
+  bufferBeforeMinutes Int                   @default(0) @map("buffer_before_minutes")
+  bufferAfterMinutes  Int                   @default(15) @map("buffer_after_minutes")
+  isEmergencyEligible Boolean               @default(false) @map("is_emergency_eligible")
+  isBookable          Boolean               @default(true) @map("is_bookable")
+  sortOrder           Int                   @default(0) @map("sort_order")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  leads        Lead[]
+
+  @@index([businessId, isBookable])
+  @@map("service_offerings")
+}
+
+/// Base de connaissances. Assez petite pour être compilée dans le prompt système
+/// (pas de RAG au MVP) ; `embedding` est prévu mais non utilisé à l'étape 1.
+model KnowledgeItem {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  agencyId   String            @map("agency_id") @db.Uuid
+  businessId String            @map("business_id") @db.Uuid
+  type       KnowledgeItemType
+  locale     Locale? // null = valable dans toutes les langues
+  question   String?
+  answer     String
+  /// Priorité d'inclusion quand le prompt approche de sa limite de tokens.
+  priority   Int               @default(100)
+  isActive   Boolean           @default(true) @map("is_active")
+  sourceUrl  String?           @map("source_url")
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, type, isActive])
+  @@map("knowledge_items")
+}
+
+/// Règle de triage : « si X alors transférer / prendre RDV / laisser un message ».
+/// Évaluée par du code déterministe APRÈS la classification de l'IA — jamais par
+/// le modèle seul, pour que le comportement d'urgence soit auditable.
+model EscalationRule {
+  id                      String        @id @default(uuid(7)) @db.Uuid
+  agencyId                String        @map("agency_id") @db.Uuid
+  businessId              String        @map("business_id") @db.Uuid
+  name                    String
+  priority                Int           @default(100) // la plus basse gagne
+  isActive                Boolean       @default(true) @map("is_active")
+  // --- Conditions (toutes celles qui sont renseignées doivent matcher) ---
+  matchUrgency            UrgencyLevel? @map("match_urgency")
+  matchKeywords           String[]      @default([]) @map("match_keywords") // "dégât d'eau", "no heat", "flood"
+  matchServiceIds         String[]      @default([]) @map("match_service_ids") @db.Uuid
+  onlyOutsideOpeningHours Boolean       @default(false) @map("only_outside_opening_hours")
+  onlyInsideOpeningHours  Boolean       @default(false) @map("only_inside_opening_hours")
+  // --- Action ---
+  action                  String // TRANSFER | BOOK | VOICEMAIL | SMS_OWNER | CALLBACK_PROMISE
+  transferToStaffMemberId String?       @map("transfer_to_staff_member_id") @db.Uuid
+  transferToE164          String?       @map("transfer_to_e164")
+  /// Nombre de sonneries avant de renoncer au transfert et de basculer en repli.
+  transferTimeoutSeconds  Int           @default(20) @map("transfer_timeout_seconds")
+  fallbackAction          String        @default("VOICEMAIL") @map("fallback_action")
+  createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business        Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  transferToStaff StaffMember? @relation(fields: [transferToStaffMemberId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, isActive, priority])
+  @@map("escalation_rules")
+}
+
+model StaffMember {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  agencyId              String   @map("agency_id") @db.Uuid
+  businessId            String   @map("business_id") @db.Uuid
+  name                  String
+  email                 String?  @db.Citext
+  phoneE164             String?  @map("phone_e164")
+  role                  String? // "propriétaire", "technicien", "réceptionniste"
+  isOwner               Boolean  @default(false) @map("is_owner")
+  receivesCallSummaries Boolean  @default(true) @map("receives_call_summaries")
+  receivesMonthlyReport Boolean  @default(true) @map("receives_monthly_report")
+  /// Ordre d'essai lors d'un transfert d'urgence.
+  transferPriority      Int      @default(100) @map("transfer_priority")
+  isBookable            Boolean  @default(true) @map("is_bookable")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business            Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  calendarConnections CalendarConnection[]
+  appointments        Appointment[]
+  escalationRules     EscalationRule[]
+
+  @@index([businessId, isActive])
+  @@map("staff_members")
+}
+
+// =============================================================================
+// CONFIGURATION DE L'AGENT — brouillon mutable + versions immuables
+// Chaque appel référence la VERSION utilisée : un rapport ou un litige reste
+// explicable même après dix modifications de la configuration.
+// =============================================================================
+
+model AgentConfig {
+  id         String @id @default(uuid(7)) @db.Uuid
+  agencyId   String @map("agency_id") @db.Uuid
+  businessId String @unique @map("business_id") @db.Uuid
+
+  greetingFr    String? @map("greeting_fr")
+  greetingEn    String? @map("greeting_en")
+  voiceId       String  @default("default") @map("voice_id")
+  voiceProvider String  @default("openai_realtime") @map("voice_provider")
+  /// Style de la voix, vitesse, chaleur — dépend du fournisseur.
+  voiceSettings Json?   @map("voice_settings")
+  personaNotes  String? @map("persona_notes")
+
+  languageDetectionEnabled Boolean @default(true) @map("language_detection_enabled")
+  defaultLocale            Locale  @default(FR_CA) @map("default_locale")
+
+  // --- Garde-fous ---
+  allowPriceQuotes        Boolean  @default(false) @map("allow_price_quotes")
+  allowCommitments        Boolean  @default(false) @map("allow_commitments")
+  forbiddenTopics         String[] @default([]) @map("forbidden_topics")
+  /// Mots qui déclenchent une escalade humaine immédiate, à tout moment.
+  escalationKeywordsFr    String[] @default(["parler à quelqu'un", "un humain", "une vraie personne", "urgence"]) @map("escalation_keywords_fr")
+  escalationKeywordsEn    String[] @default(["speak to someone", "a human", "real person", "emergency"]) @map("escalation_keywords_en")
+  uncertaintyFallbackText String?  @map("uncertainty_fallback_text") // « je fais rappeler quelqu'un »
+
+  // --- Comportement d'appel ---
+  maxCallDurationSeconds Int     @default(600) @map("max_call_duration_seconds")
+  silenceTimeoutSeconds  Int     @default(8) @map("silence_timeout_seconds")
+  bargeInEnabled         Boolean @default(true) @map("barge_in_enabled")
+  collectAddress         Boolean @default(true) @map("collect_address")
+  collectEmail           Boolean @default(false) @map("collect_email")
+  bookingEnabled         Boolean @default(true) @map("booking_enabled")
+  transferEnabled        Boolean @default(true) @map("transfer_enabled")
+  voicemailEnabled       Boolean @default(true) @map("voicemail_enabled")
+  voicemailGreetingFr    String? @map("voicemail_greeting_fr")
+  voicemailGreetingEn    String? @map("voicemail_greeting_en")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("agent_configs")
+}
+
+model AgentConfigVersion {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  agencyId           String   @map("agency_id") @db.Uuid
+  businessId         String   @map("business_id") @db.Uuid
+  version            Int
+  /// Instantané complet et figé : config + heures + services + KB + règles.
+  snapshot           Json
+  /// Prompt système compilé, effectivement envoyé au modèle.
+  compiledPrompt     String   @map("compiled_prompt")
+  compiledPromptHash String   @map("compiled_prompt_hash")
+  /// Définitions d'outils exposées à l'agent lors de cet appel.
+  toolDefinitions    Json     @map("tool_definitions")
+  publishedAt        DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+  publishedByUserId  String?  @map("published_by_user_id") @db.Uuid
+
+  business          Business  @relation("BusinessAgentConfigVersions", fields: [businessId], references: [id], onDelete: Cascade)
+  activeForBusiness Business? @relation("ActiveAgentConfig")
+  calls             Call[]
+
+  @@unique([businessId, version])
+  @@index([businessId, publishedAt])
+  @@map("agent_config_versions")
+}
+
+// =============================================================================
+// TÉLÉPHONIE
+// =============================================================================
+
+model PhoneNumber {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  /// null tant que le numéro est dans le pool plateforme, non attribué.
+  agencyId         String?           @map("agency_id") @db.Uuid
+  businessId       String?           @map("business_id") @db.Uuid
+  e164             String            @unique
+  friendlyName     String?           @map("friendly_name")
+  country          String            @default("CA")
+  areaCode         String?           @map("area_code")
+  provider         PhoneProvider     @default(TWILIO)
+  providerSid      String            @unique @map("provider_sid")
+  status           PhoneNumberStatus @default(POOL)
+  provisioningMode ProvisioningMode  @default(NEW_NUMBER) @map("provisioning_mode")
+  capabilities     String[]          @default(["voice", "sms"])
+  monthlyCostCents Int               @default(0) @map("monthly_cost_cents")
+
+  // --- Mode renvoi d'appel : le commerce garde son numéro public ---
+  originE164           String?            @map("origin_e164")
+  forwardingTrigger    ForwardingTrigger? @default(NO_ANSWER_AND_BUSY) @map("forwarding_trigger")
+  /// Codes carrier à composer par le commerce (*61*, *67*, …), pré-remplis.
+  forwardingDialCodes  Json?              @map("forwarding_dial_codes")
+  forwardingVerifiedAt DateTime?          @map("forwarding_verified_at") @db.Timestamptz(3)
+  forwardingLastTestAt DateTime?          @map("forwarding_last_test_at") @db.Timestamptz(3)
+  forwardingLastTestOk Boolean?           @map("forwarding_last_test_ok")
+
+  assignedAt DateTime? @map("assigned_at") @db.Timestamptz(3)
+  releasedAt DateTime? @map("released_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency   Agency?   @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  calls    Call[]
+
+  @@index([status, country, areaCode])
+  @@index([businessId])
+  @@index([agencyId])
+  @@map("phone_numbers")
+}
+
+// =============================================================================
+// APPELS
+// =============================================================================
+
+model Call {
+  id                   String  @id @default(uuid(7)) @db.Uuid
+  agencyId             String  @map("agency_id") @db.Uuid
+  businessId           String  @map("business_id") @db.Uuid
+  phoneNumberId        String? @map("phone_number_id") @db.Uuid
+  contactId            String? @map("contact_id") @db.Uuid
+  agentConfigVersionId String? @map("agent_config_version_id") @db.Uuid
+
+  provider              PhoneProvider @default(TWILIO)
+  providerCallSid       String        @unique @map("provider_call_sid")
+  /// SID de l'appel parent quand celui-ci est une jambe de transfert.
+  parentProviderCallSid String?       @map("parent_provider_call_sid")
+  direction             CallDirection @default(INBOUND)
+  fromE164              String        @map("from_e164")
+  toE164                String        @map("to_e164")
+  /// Numéro composé par l'appelant à l'origine, si l'appel arrive par renvoi.
+  dialedE164            String?       @map("dialed_e164")
+  callerName            String?       @map("caller_name") // CNAM si disponible
+  callerCity            String?       @map("caller_city")
+
+  status    CallStatus  @default(RINGING)
+  outcome   CallOutcome @default(UNKNOWN)
+  endReason String?     @map("end_reason") // caller_hangup | agent_hangup | timeout | error…
+
+  startedAt               DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  answeredAt              DateTime? @map("answered_at") @db.Timestamptz(3)
+  endedAt                 DateTime? @map("ended_at") @db.Timestamptz(3)
+  durationSeconds         Int       @default(0) @map("duration_seconds")
+  billableSeconds         Int       @default(0) @map("billable_seconds")
+  /// Latence perçue : délai médian entre fin de parole appelant et début de réponse.
+  medianResponseLatencyMs Int?      @map("median_response_latency_ms")
+  bargeInCount            Int       @default(0) @map("barge_in_count")
+
+  detectedLocale        Locale?       @map("detected_locale")
+  isAfterHours          Boolean       @default(false) @map("is_after_hours")
+  /// Vrai quand l'appel arrive par renvoi sur non-réponse/occupation : c'est
+  /// littéralement un appel qui aurait été perdu. Base du « revenu récupéré ».
+  isRecoveredMissedCall Boolean       @default(false) @map("is_recovered_missed_call")
+  urgency               UrgencyLevel?
+  summary               String? // résumé 3 lignes
+  intent                String?
+  sentimentScore        Decimal?      @map("sentiment_score") @db.Decimal(3, 2)
+  estimatedValueCents   Int           @default(0) @map("estimated_value_cents")
+
+  // --- Conformité ---
+  recordingMode        RecordingMode @default(ANNOUNCE_ONLY) @map("recording_mode")
+  recordingAnnouncedAt DateTime?     @map("recording_announced_at") @db.Timestamptz(3)
+  consentGranted       Boolean?      @map("consent_granted")
+
+  // --- Fiabilité ---
+  fallbackTriggered   Boolean   @default(false) @map("fallback_triggered")
+  fallbackReason      String?   @map("fallback_reason")
+  transferAttempted   Boolean   @default(false) @map("transfer_attempted")
+  transferConnected   Boolean   @default(false) @map("transfer_connected")
+  /// Le post-traitement asynchrone (résumé, notifications, coûts) est terminé.
+  postProcessedAt     DateTime? @map("post_processed_at") @db.Timestamptz(3)
+  postProcessAttempts Int       @default(0) @map("post_process_attempts")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency             Agency              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business           Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  phoneNumber        PhoneNumber?        @relation(fields: [phoneNumberId], references: [id], onDelete: SetNull)
+  contact            Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  agentConfigVersion AgentConfigVersion? @relation(fields: [agentConfigVersionId], references: [id], onDelete: SetNull)
+
+  events       CallEvent[]
+  recording    Recording?
+  transcript   Transcript?
+  lead         Lead?
+  appointments Appointment[]
+  messages     Message[]
+  costs        CallCost?
+
+  @@index([businessId, startedAt(sort: Desc)])
+  @@index([agencyId, startedAt(sort: Desc)])
+  @@index([businessId, outcome, startedAt(sort: Desc)])
+  @@index([contactId])
+  @@index([postProcessedAt])
+  @@map("calls")
+}
+
+/// Journal d'appel append-only. Sert au débogage de latence, à l'audit des
+/// transferts et à la reconstitution post-mortem quand un appel tourne mal.
+model CallEvent {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  agencyId     String        @map("agency_id") @db.Uuid
+  businessId   String        @map("business_id") @db.Uuid
+  callId       String        @map("call_id") @db.Uuid
+  type         CallEventType
+  /// Décalage en millisecondes depuis le début de l'appel.
+  atMs         Int           @map("at_ms")
+  occurredAt   DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  payload      Json?
+  latencyMs    Int?          @map("latency_ms")
+  errorMessage String?       @map("error_message")
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, atMs])
+  @@index([businessId, type, occurredAt])
+  @@map("call_events")
+}
+
+/// Enregistrement audio. Chiffrement enveloppe : le fichier est chiffré avec une
+/// clé de données, elle-même chiffrée par la clé maître (KMS). La base ne
+/// contient jamais de clé en clair, et jamais l'audio.
+model Recording {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  agencyId          String    @map("agency_id") @db.Uuid
+  businessId        String    @map("business_id") @db.Uuid
+  callId            String    @unique @map("call_id") @db.Uuid
+  storageBucket     String    @map("storage_bucket")
+  storageKey        String    @map("storage_key")
+  mimeType          String    @default("audio/mpeg") @map("mime_type")
+  durationSeconds   Int       @default(0) @map("duration_seconds")
+  sizeBytes         Int       @default(0) @map("size_bytes")
+  checksumSha256    String?   @map("checksum_sha256")
+  encryptionKeyId   String    @map("encryption_key_id") // référence KMS
+  dataKeyCiphertext Bytes     @map("data_key_ciphertext")
+  encryptionIv      Bytes     @map("encryption_iv")
+  /// Date de purge automatique, calculée depuis Business.recordingRetentionDays.
+  purgeAt           DateTime  @map("purge_at") @db.Timestamptz(3)
+  purgedAt          DateTime? @map("purged_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([purgeAt, purgedAt])
+  @@index([businessId])
+  @@map("recordings")
+}
+
+model Transcript {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  agencyId     String    @map("agency_id") @db.Uuid
+  businessId   String    @map("business_id") @db.Uuid
+  callId       String    @unique @map("call_id") @db.Uuid
+  fullText     String    @map("full_text")
+  /// Version expurgée (carte, NAS, numéros longs) affichée par défaut dans l'UI.
+  redactedText String?   @map("redacted_text")
+  language     Locale?
+  wordCount    Int       @default(0) @map("word_count")
+  sttProvider  String?   @map("stt_provider")
+  sttModel     String?   @map("stt_model")
+  purgeAt      DateTime  @map("purge_at") @db.Timestamptz(3)
+  purgedAt     DateTime? @map("purged_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  call     Call                @relation(fields: [callId], references: [id], onDelete: Cascade)
+  segments TranscriptSegment[]
+
+  @@index([purgeAt, purgedAt])
+  @@index([businessId])
+  @@map("transcripts")
+}
+
+model TranscriptSegment {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  agencyId     String      @map("agency_id") @db.Uuid
+  businessId   String      @map("business_id") @db.Uuid
+  transcriptId String      @map("transcript_id") @db.Uuid
+  speaker      SpeakerRole
+  startMs      Int         @map("start_ms")
+  endMs        Int         @map("end_ms")
+  text         String
+  confidence   Decimal?    @db.Decimal(4, 3)
+
+  transcript Transcript @relation(fields: [transcriptId], references: [id], onDelete: Cascade)
+
+  @@index([transcriptId, startMs])
+  @@map("transcript_segments")
+}
+
+// =============================================================================
+// CONTACTS, LEADS, RENDEZ-VOUS
+// =============================================================================
+
+/// Appelant. Dédupliqué par numéro à l'intérieur d'UN commerce : deux commerces
+/// d'une même agence ne partagent jamais leur clientèle.
+model Contact {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  agencyId        String   @map("agency_id") @db.Uuid
+  businessId      String   @map("business_id") @db.Uuid
+  phoneE164       String   @map("phone_e164")
+  name            String?
+  email           String?  @db.Citext
+  addressLine1    String?  @map("address_line1")
+  city            String?
+  postalCode      String?  @map("postal_code")
+  preferredLocale Locale?  @map("preferred_locale")
+  notes           String?
+  isBlocked       Boolean  @default(false) @map("is_blocked") // spam / démarchage
+  firstSeenAt     DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt      DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  callCount       Int      @default(0) @map("call_count")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency       Agency        @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  calls        Call[]
+  leads        Lead[]
+  appointments Appointment[]
+
+  @@unique([businessId, phoneE164])
+  @@index([agencyId])
+  @@map("contacts")
+}
+
+/// Sortie de la qualification : ce que l'IA a réussi à collecter.
+model Lead {
+  id                String  @id @default(uuid(7)) @db.Uuid
+  agencyId          String  @map("agency_id") @db.Uuid
+  businessId        String  @map("business_id") @db.Uuid
+  callId            String  @unique @map("call_id") @db.Uuid
+  contactId         String? @map("contact_id") @db.Uuid
+  serviceOfferingId String? @map("service_offering_id") @db.Uuid
+
+  name                String?
+  phoneE164           String?      @map("phone_e164")
+  email               String?      @db.Citext
+  addressLine1        String?      @map("address_line1")
+  city                String?
+  postalCode          String?      @map("postal_code")
+  problemDescription  String?      @map("problem_description")
+  urgency             UrgencyLevel @default(STANDARD)
+  isInServiceArea     Boolean?     @map("is_in_service_area")
+  estimatedValueCents Int          @default(0) @map("estimated_value_cents")
+  /// Champs obligatoires manquants, pour que le tableau de bord les signale.
+  missingFields       String[]     @default([]) @map("missing_fields")
+  status              String       @default("NEW") // NEW | CONTACTED | WON | LOST
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency          Agency           @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  call            Call             @relation(fields: [callId], references: [id], onDelete: Cascade)
+  contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  serviceOffering ServiceOffering? @relation(fields: [serviceOfferingId], references: [id], onDelete: SetNull)
+  appointments    Appointment[]
+
+  @@index([businessId, status, createdAt(sort: Desc)])
+  @@map("leads")
+}
+
+model CalendarConnection {
+  id                     String                   @id @default(uuid(7)) @db.Uuid
+  agencyId               String                   @map("agency_id") @db.Uuid
+  businessId             String                   @map("business_id") @db.Uuid
+  staffMemberId          String?                  @map("staff_member_id") @db.Uuid
+  provider               CalendarProvider
+  status                 CalendarConnectionStatus @default(ACTIVE)
+  externalAccountEmail   String?                  @map("external_account_email") @db.Citext
+  calendarId             String?                  @map("calendar_id")
+  /// Jetons OAuth chiffrés côté application avant écriture (AES-256-GCM).
+  accessTokenCiphertext  Bytes?                   @map("access_token_ciphertext")
+  refreshTokenCiphertext Bytes?                   @map("refresh_token_ciphertext")
+  encryptionKeyId        String?                  @map("encryption_key_id")
+  tokenExpiresAt         DateTime?                @map("token_expires_at") @db.Timestamptz(3)
+  scopes                 String[]                 @default([])
+  syncToken              String?                  @map("sync_token")
+  webhookChannelId       String?                  @map("webhook_channel_id")
+  webhookExpiresAt       DateTime?                @map("webhook_expires_at") @db.Timestamptz(3)
+  lastSyncedAt           DateTime?                @map("last_synced_at") @db.Timestamptz(3)
+  lastErrorAt            DateTime?                @map("last_error_at") @db.Timestamptz(3)
+  lastErrorMessage       String?                  @map("last_error_message")
+  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staffMember  StaffMember?  @relation(fields: [staffMemberId], references: [id], onDelete: SetNull)
+  appointments Appointment[]
+
+  @@index([businessId, status])
+  @@map("calendar_connections")
+}
+
+model Appointment {
+  id                   String  @id @default(uuid(7)) @db.Uuid
+  agencyId             String  @map("agency_id") @db.Uuid
+  businessId           String  @map("business_id") @db.Uuid
+  callId               String? @map("call_id") @db.Uuid
+  leadId               String? @map("lead_id") @db.Uuid
+  contactId            String? @map("contact_id") @db.Uuid
+  serviceOfferingId    String? @map("service_offering_id") @db.Uuid
+  staffMemberId        String? @map("staff_member_id") @db.Uuid
+  calendarConnectionId String? @map("calendar_connection_id") @db.Uuid
+
+  status              AppointmentStatus @default(PENDING_CONFIRMATION)
+  startAt             DateTime          @map("start_at") @db.Timestamptz(3)
+  endAt               DateTime          @map("end_at") @db.Timestamptz(3)
+  timezone            String            @default("America/Toronto")
+  customerName        String?           @map("customer_name")
+  customerPhoneE164   String?           @map("customer_phone_e164")
+  addressLine1        String?           @map("address_line1")
+  city                String?
+  postalCode          String?           @map("postal_code")
+  notes               String?
+  estimatedValueCents Int               @default(0) @map("estimated_value_cents")
+
+  externalEventId   String?   @map("external_event_id")
+  externalEventUrl  String?   @map("external_event_url")
+  externalSyncedAt  DateTime? @map("external_synced_at") @db.Timestamptz(3)
+  externalSyncError String?   @map("external_sync_error")
+
+  confirmationSentAt DateTime? @map("confirmation_sent_at") @db.Timestamptz(3)
+  reminderSentAt     DateTime? @map("reminder_sent_at") @db.Timestamptz(3)
+  cancelledAt        DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason       String?   @map("cancel_reason")
+  /// Jeton de la page publique de confirmation/annulation, sans compte.
+  publicTokenHash    String?   @unique @map("public_token_hash")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency             Agency              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business           Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  call               Call?               @relation(fields: [callId], references: [id], onDelete: SetNull)
+  lead               Lead?               @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contact            Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  serviceOffering    ServiceOffering?    @relation(fields: [serviceOfferingId], references: [id], onDelete: SetNull)
+  staffMember        StaffMember?        @relation(fields: [staffMemberId], references: [id], onDelete: SetNull)
+  calendarConnection CalendarConnection? @relation(fields: [calendarConnectionId], references: [id], onDelete: SetNull)
+  messages           Message[]
+
+  @@index([businessId, startAt])
+  @@index([agencyId, startAt])
+  @@index([staffMemberId, startAt])
+  @@map("appointments")
+}
+
+// =============================================================================
+// MESSAGES SORTANTS (SMS + courriel)
+// =============================================================================
+
+model Message {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  agencyId          String           @map("agency_id") @db.Uuid
+  businessId        String           @map("business_id") @db.Uuid
+  callId            String?          @map("call_id") @db.Uuid
+  appointmentId     String?          @map("appointment_id") @db.Uuid
+  channel           MessageChannel
+  direction         MessageDirection @default(OUTBOUND)
+  templateKey       String?          @map("template_key") // "call_summary_owner", "booking_confirmation_caller"
+  locale            Locale?
+  toAddress         String           @map("to_address") // E.164 ou courriel
+  fromAddress       String           @map("from_address") // toujours l'expéditeur en marque blanche
+  subject           String?
+  body              String
+  status            MessageStatus    @default(QUEUED)
+  provider          String?
+  providerMessageId String?          @map("provider_message_id")
+  segments          Int              @default(1)
+  costMicros        BigInt           @default(0) @map("cost_micros")
+  errorCode         String?          @map("error_code")
+  errorMessage      String?          @map("error_message")
+  /// Clé d'idempotence : empêche le double envoi lors d'une reprise de tâche.
+  idempotencyKey    String           @unique @map("idempotency_key")
+  queuedAt          DateTime         @default(now()) @map("queued_at") @db.Timestamptz(3)
+  sentAt            DateTime?        @map("sent_at") @db.Timestamptz(3)
+  deliveredAt       DateTime?        @map("delivered_at") @db.Timestamptz(3)
+
+  agency      Agency       @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  call        Call?        @relation(fields: [callId], references: [id], onDelete: SetNull)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, queuedAt(sort: Desc)])
+  @@index([status])
+  @@index([providerMessageId])
+  @@map("messages")
+}
+
+// =============================================================================
+// FACTURATION ET USAGE
+// =============================================================================
+
+/// Un abonnement Stripe par AGENCE. L'agence facture ses commerces elle-même :
+/// nous ne modélisons aucun flux financier entre agence et commerce.
+model Subscription {
+  id                      String             @id @default(uuid(7)) @db.Uuid
+  agencyId                String             @unique @map("agency_id") @db.Uuid
+  planId                  String             @map("plan_id") @db.Uuid
+  status                  SubscriptionStatus @default(TRIALING)
+  stripeSubscriptionId    String?            @unique @map("stripe_subscription_id")
+  stripeBaseItemId        String?            @map("stripe_base_item_id")
+  stripePerBusinessItemId String?            @map("stripe_per_business_item_id")
+  stripeOverageItemId     String?            @map("stripe_overage_item_id")
+  /// Quantité facturée = nombre de commerces ACTIVE, resynchronisée à chaque changement.
+  billedBusinessCount     Int                @default(0) @map("billed_business_count")
+  currentPeriodStart      DateTime?          @map("current_period_start") @db.Timestamptz(3)
+  currentPeriodEnd        DateTime?          @map("current_period_end") @db.Timestamptz(3)
+  cancelAtPeriodEnd       Boolean            @default(false) @map("cancel_at_period_end")
+  trialEndsAt             DateTime?          @map("trial_ends_at") @db.Timestamptz(3)
+  canceledAt              DateTime?          @map("canceled_at") @db.Timestamptz(3)
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id])
+
+  @@index([status])
+  @@map("subscriptions")
+}
+
+/// Miroir en lecture des factures Stripe, pour le tableau de bord agence.
+model Invoice {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  agencyId         String    @map("agency_id") @db.Uuid
+  stripeInvoiceId  String    @unique @map("stripe_invoice_id")
+  number           String?
+  status           String
+  currency         String    @default("CAD")
+  subtotalCents    Int       @default(0) @map("subtotal_cents")
+  taxCents         Int       @default(0) @map("tax_cents")
+  totalCents       Int       @default(0) @map("total_cents")
+  amountPaidCents  Int       @default(0) @map("amount_paid_cents")
+  periodStart      DateTime? @map("period_start") @db.Timestamptz(3)
+  periodEnd        DateTime? @map("period_end") @db.Timestamptz(3)
+  hostedInvoiceUrl String?   @map("hosted_invoice_url")
+  pdfUrl           String?   @map("pdf_url")
+  issuedAt         DateTime? @map("issued_at") @db.Timestamptz(3)
+  paidAt           DateTime? @map("paid_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId, issuedAt(sort: Desc)])
+  @@map("invoices")
+}
+
+/// Coût réel d'UN appel, ventilé. C'est la table qui répond à « quelle est ma
+/// marge sur ce client ». Montants en micro-cents pour éviter tout flottant.
+model CallCost {
+  id         String @id @default(uuid(7)) @db.Uuid
+  agencyId   String @map("agency_id") @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  callId     String @unique @map("call_id") @db.Uuid
+
+  telephonyMicros         BigInt   @default(0) @map("telephony_micros") // minutes entrantes + transfert
+  transferMicros          BigInt   @default(0) @map("transfer_micros")
+  sttMicros               BigInt   @default(0) @map("stt_micros")
+  ttsMicros               BigInt   @default(0) @map("tts_micros")
+  llmInputTokens          Int      @default(0) @map("llm_input_tokens")
+  llmOutputTokens         Int      @default(0) @map("llm_output_tokens")
+  llmCachedTokens         Int      @default(0) @map("llm_cached_tokens")
+  llmMicros               BigInt   @default(0) @map("llm_micros")
+  smsMicros               BigInt   @default(0) @map("sms_micros")
+  storageMicros           BigInt   @default(0) @map("storage_micros")
+  otherMicros             BigInt   @default(0) @map("other_micros")
+  totalCostMicros         BigInt   @default(0) @map("total_cost_micros")
+  /// Revenu attribué à cet appel (part de l'abonnement + dépassement facturé).
+  attributedRevenueMicros BigInt   @default(0) @map("attributed_revenue_micros")
+  currency                String   @default("USD") // les fournisseurs facturent en USD
+  computedAt              DateTime @default(now()) @map("computed_at") @db.Timestamptz(3)
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, computedAt])
+  @@index([agencyId, computedAt])
+  @@map("call_costs")
+}
+
+/// Agrégat mensuel par commerce. Alimente les tableaux de bord, le rapport PDF
+/// et le report d'usage vers Stripe (une seule écriture par période).
+model UsagePeriod {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  agencyId    String   @map("agency_id") @db.Uuid
+  businessId  String   @map("business_id") @db.Uuid
+  periodStart DateTime @map("period_start") @db.Date
+  periodEnd   DateTime @map("period_end") @db.Date
+
+  callsTotal            Int       @default(0) @map("calls_total")
+  callsAnswered         Int       @default(0) @map("calls_answered")
+  callsAfterHours       Int       @default(0) @map("calls_after_hours")
+  callsRecovered        Int       @default(0) @map("calls_recovered")
+  callsTransferred      Int       @default(0) @map("calls_transferred")
+  appointmentsBooked    Int       @default(0) @map("appointments_booked")
+  leadsQualified        Int       @default(0) @map("leads_qualified")
+  voiceSeconds          Int       @default(0) @map("voice_seconds")
+  includedMinutes       Int       @default(0) @map("included_minutes")
+  overageMinutes        Int       @default(0) @map("overage_minutes")
+  smsSegments           Int       @default(0) @map("sms_segments")
+  /// Revenu récupéré estimé, figé au moment du calcul (les paramètres du
+  /// commerce peuvent changer : un rapport passé ne doit jamais bouger).
+  recoveredRevenueCents Int       @default(0) @map("recovered_revenue_cents")
+  costMicros            BigInt    @default(0) @map("cost_micros")
+  reportedToStripeAt    DateTime? @map("reported_to_stripe_at") @db.Timestamptz(3)
+  stripeUsageRecordId   String?   @map("stripe_usage_record_id")
+  closedAt              DateTime? @map("closed_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency   Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, periodStart])
+  @@index([agencyId, periodStart])
+  @@index([reportedToStripeAt])
+  @@map("usage_periods")
+}
+
+// =============================================================================
+// RAPPORT MENSUEL — le produit qui empêche l'annulation
+// =============================================================================
+
+model MonthlyReport {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  agencyId    String       @map("agency_id") @db.Uuid
+  businessId  String       @map("business_id") @db.Uuid
+  periodStart DateTime     @map("period_start") @db.Date
+  periodEnd   DateTime     @map("period_end") @db.Date
+  status      ReportStatus @default(PENDING)
+
+  /// Toutes les métriques affichées, figées à la génération.
+  metrics               Json
+  recoveredRevenueCents Int  @default(0) @map("recovered_revenue_cents")
+  callsHandled          Int  @default(0) @map("calls_handled")
+  appointmentsBooked    Int  @default(0) @map("appointments_booked")
+  /// Instantané de la marque au moment de l'envoi : un changement de logo ne
+  /// doit pas réécrire un PDF déjà livré.
+  brandSnapshot         Json @map("brand_snapshot")
+
+  pdfStorageBucket String?   @map("pdf_storage_bucket")
+  pdfStorageKey    String?   @map("pdf_storage_key")
+  pdfSizeBytes     Int?      @map("pdf_size_bytes")
+  generatedAt      DateTime? @map("generated_at") @db.Timestamptz(3)
+  sentAt           DateTime? @map("sent_at") @db.Timestamptz(3)
+  errorMessage     String?   @map("error_message")
+  attempts         Int       @default(0)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  agency   Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, periodStart])
+  @@index([status])
+  @@map("monthly_reports")
+}
+
+// =============================================================================
+// INFRASTRUCTURE : idempotence, audit
+// =============================================================================
+
+/// Tout webhook entrant est écrit ICI avant traitement. L'unicité
+/// (provider, providerEventId) est la garantie d'idempotence.
+model WebhookEvent {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  provider          String // twilio | stripe | google | microsoft
+  providerEventId   String        @map("provider_event_id")
+  eventType         String        @map("event_type")
+  signatureVerified Boolean       @default(false) @map("signature_verified")
+  status            WebhookStatus @default(RECEIVED)
+  /// Renseignés après résolution, pour tracer et filtrer par locataire.
+  agencyId          String?       @map("agency_id") @db.Uuid
+  businessId        String?       @map("business_id") @db.Uuid
+  payload           Json
+  headers           Json?
+  attempts          Int           @default(0)
+  lastError         String?       @map("last_error")
+  receivedAt        DateTime      @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt       DateTime?     @map("processed_at") @db.Timestamptz(3)
+
+  @@unique([provider, providerEventId])
+  @@index([status, receivedAt])
+  @@index([agencyId])
+  @@map("webhook_events")
+}
+
+/// Idempotence de NOS propres écritures (outils de l'agent, tâches de file).
+model IdempotencyKey {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  scope       String // "book_appointment", "send_summary"
+  key         String
+  agencyId    String?   @map("agency_id") @db.Uuid
+  resultRef   String?   @map("result_ref") // id de la ressource créée
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+model AuditLog {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  agencyId        String?  @map("agency_id") @db.Uuid
+  businessId      String?  @map("business_id") @db.Uuid
+  actorUserId     String?  @map("actor_user_id") @db.Uuid
+  actorType       String   @default("user") @map("actor_type") // user | system | api_key | platform_admin
+  action          String // "business.created", "recording.downloaded"…
+  targetType      String?  @map("target_type")
+  targetId        String?  @map("target_id")
+  /// Vrai quand un administrateur plateforme agit dans les données d'une agence.
+  isImpersonation Boolean  @default(false) @map("is_impersonation")
+  ipAddress       String?  @map("ip_address")
+  userAgent       String?  @map("user_agent")
+  metadata        Json?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  agency   Agency?   @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  actor    User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([agencyId, createdAt(sort: Desc)])
+  @@index([businessId, createdAt(sort: Desc)])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
