@@ -13,7 +13,7 @@ import { config } from "./config";
 import { loadCallBundle, type CallBundle } from "./load-bundle";
 import { clearBuffer, outboundMedia, type TwilioInbound } from "./protocol";
 import type { StreamTokenClaims } from "./stream-token";
-import { executeTool } from "./tools/index";
+import { executeTool, isEndDecision, isTransferDecision } from "./tools/index";
 import { TranscriptWriter } from "./transcript-writer";
 
 /**
@@ -32,6 +32,11 @@ import { TranscriptWriter } from "./transcript-writer";
  *    déclenchent, ils ferment le flux : Twilio invoque alors l'`action` du
  *    `<Connect>`, et l'appelant est transféré ou tombe sur la boîte vocale.
  */
+/** Temps laissé à l'agent pour prononcer sa phrase d'annonce avant que le
+ *  flux ne soit coupé. Trop court, l'appelant est transféré en pleine phrase ;
+ *  trop long, il attend en silence. */
+const ANNOUNCE_GRACE_MS = 2_500;
+
 export class CallSession {
   private readonly startedAt = Date.now();
   private streamSid = "";
@@ -194,6 +199,18 @@ export class CallSession {
     );
 
     this.voice?.commitTools([result]);
+
+    // Transfert et fin d'appel se terminent de la même façon : on ferme le
+    // flux, et c'est la route de repli qui produit le TwiML. Un seul code
+    // compose des numéros, donc un seul code à avoir raison.
+    if (isTransferDecision(result)) {
+      // Laisse à l'agent le temps d'annoncer le transfert avant de couper.
+      setTimeout(() => void this.shutdown("agent_transfer"), ANNOUNCE_GRACE_MS);
+      return;
+    }
+    if (isEndDecision(result)) {
+      setTimeout(() => void this.shutdown("agent_ended"), ANNOUNCE_GRACE_MS);
+    }
   }
 
   /** Chien de garde de reconnexion : un seul essai, borné. Au-delà, on ferme

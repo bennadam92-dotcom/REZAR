@@ -1,33 +1,94 @@
-import type { EscalationRule, SessionUsageLike } from "./types";
+import {
+  isAfterHours,
+  type EscalationRule,
+  type HoursException,
+  type OpeningWindow,
+  type ServiceAreaRule,
+  type ServiceRecord,
+  type Slot,
+  type TenantContext,
+  type UrgencyLevel,
+} from "@rezar/core";
 import { withTenant } from "@rezar/db";
+import type { CalendarConnectionRef } from "./calendar/external";
 import type { StreamTokenClaims } from "./stream-token";
+import type { SessionUsageLike } from "./types";
 
 /**
  * Tout ce dont un appel a besoin, chargé une fois au décrochage.
  *
- * Chargé depuis l'`AgentConfigVersion` ACTIVE, pas depuis la configuration
- * modifiable : l'appel est rattaché à une version figée, et le prompt exact
- * reste consultable six mois plus tard (docs/01 §3).
+ * Une seule requête, une seule transaction. Rien ne doit être rechargé pendant
+ * la conversation : un aller-retour vers la base au milieu d'une phrase se
+ * paierait en latence audible.
+ *
+ * Chargé depuis l'`AgentConfigVersion` ACTIVE et non depuis la configuration
+ * modifiable : l'appel reste rattaché à une version figée.
  */
+
+export interface StaffRef {
+  id: string;
+  name: string;
+  phoneE164: string | null;
+  isOwner: boolean;
+  transferPriority: number;
+  isBookable: boolean;
+}
+
+/** État accumulé pendant l'appel. Sert de garde-fou : on ne réserve que des
+ *  créneaux qu'on a réellement proposés. */
+export interface CallState {
+  serviceId: string | null;
+  urgency: UrgencyLevel | null;
+  offeredSlots: Slot[];
+  contactId: string | null;
+  appointmentId: string | null;
+  partialAvailability: boolean;
+  /** Montants réellement renvoyés par `lookup_service`. Tout autre montant
+   *  prononcé par l'agent est une violation détectable (garde-fous, couche 3). */
+  authorizedAmountsCents: number[];
+}
+
 export interface CallBundle {
+  ctx: TenantContext;
   callId: string;
   agencyId: string;
   businessId: string;
   timezone: string;
   locales: string[];
-  compiledPrompt: string;
+  currency: string;
+  callerE164: string;
+  callStartedAtMs: number;
+
+  business: {
+    name: string;
+    ownerPhoneE164: string | null;
+    averageJobValueCents: number;
+    emergencyJobValueCents: number | null;
+  };
   agent: {
     voiceId: string;
     bookingEnabled: boolean;
     transferEnabled: boolean;
     voicemailEnabled: boolean;
+    allowPriceQuotes: boolean;
+    collectAddress: boolean;
     escalationKeywords: string[];
     uncertaintyFallbackText: string | null;
   };
+  compiledPrompt: string;
+
+  services: ServiceRecord[];
+  serviceAreas: ServiceAreaRule[];
+  staff: StaffRef[];
   escalationRules: EscalationRule[];
-  /** Préfixe des audios pré-rendus, par version de configuration. */
+  openingHours: OpeningWindow[];
+  hoursExceptions: HoursException[];
+  calendarConnections: CalendarConnectionRef[];
+  isAfterHours: boolean;
+
   audioPrefix: string;
   greetingAudioKey: string;
+  state: CallState;
 
   logEvent(type: string, atMs: number, payload?: Record<string, unknown>): Promise<void>;
   markRecordingAnnounced(): Promise<void>;
@@ -40,81 +101,181 @@ export interface CallBundle {
 }
 
 export async function loadCallBundle(claims: StreamTokenClaims): Promise<CallBundle> {
-  const ctx = { agencyId: claims.agencyId, businessId: claims.businessId };
+  const ctx: TenantContext = { agencyId: claims.agencyId, businessId: claims.businessId };
 
-  const loaded = await withTenant(ctx, async (db) => {
-    const call = await db.call.findUniqueOrThrow({
+  const call = await withTenant(ctx, async (db) =>
+    db.call.findUniqueOrThrow({
       where: { id: claims.callId },
       select: {
         id: true,
-        agentConfigVersion: {
-          select: { id: true, compiledPrompt: true, snapshot: true, version: true },
-        },
+        fromE164: true,
+        startedAt: true,
+        agentConfigVersion: { select: { id: true, compiledPrompt: true } },
         business: {
           select: {
+            name: true,
             timezone: true,
+            currency: true,
             supportedLocales: true,
+            ownerPhoneE164: true,
+            averageJobValueCents: true,
+            emergencyJobValueCents: true,
             agentConfig: {
               select: {
                 voiceId: true,
                 bookingEnabled: true,
                 transferEnabled: true,
                 voicemailEnabled: true,
+                allowPriceQuotes: true,
+                collectAddress: true,
                 escalationKeywordsFr: true,
                 escalationKeywordsEn: true,
                 uncertaintyFallbackText: true,
               },
             },
-            escalationRules: {
-              where: { isActive: true },
-              orderBy: { priority: "asc" },
-            },
+            services: { where: { isBookable: true } },
+            serviceAreas: true,
+            staffMembers: { where: { isActive: true }, orderBy: { transferPriority: "asc" } },
+            escalationRules: { where: { isActive: true }, orderBy: { priority: "asc" } },
+            openingHours: true,
+            hoursExceptions: { where: { date: { gte: startOfTodayUtc() } }, take: 30 },
+            calendarConnections: { where: { status: { not: "DISCONNECTED" } } },
           },
         },
       },
-    });
-    return call;
-  });
+    }),
+  );
 
-  const agent = loaded.business.agentConfig;
-  const versionId = loaded.agentConfigVersion?.id ?? "draft";
+  const b = call.business;
+  const agentConfig = b.agentConfig;
+  const versionId = call.agentConfigVersion?.id ?? "draft";
+
+  const openingHours: OpeningWindow[] = b.openingHours.map((h) => ({
+    dayOfWeek: h.dayOfWeek,
+    opensAtMin: h.opensAtMin,
+    closesAtMin: h.closesAtMin,
+    isEmergencyWindow: h.isEmergencyWindow,
+  }));
+  const hoursExceptions: HoursException[] = b.hoursExceptions.map((e) => ({
+    date: e.date.toISOString().slice(0, 10),
+    isClosed: e.isClosed,
+    opensAtMin: e.opensAtMin,
+    closesAtMin: e.closesAtMin,
+  }));
 
   return {
-    callId: loaded.id,
+    ctx,
+    callId: call.id,
     agencyId: claims.agencyId,
     businessId: claims.businessId,
-    timezone: loaded.business.timezone,
-    locales: loaded.business.supportedLocales,
-    compiledPrompt: loaded.agentConfigVersion?.compiledPrompt ?? "",
-    agent: {
-      voiceId: agent?.voiceId ?? "default",
-      bookingEnabled: agent?.bookingEnabled ?? true,
-      transferEnabled: agent?.transferEnabled ?? true,
-      voicemailEnabled: agent?.voicemailEnabled ?? true,
-      escalationKeywords: [
-        ...(agent?.escalationKeywordsFr ?? []),
-        ...(agent?.escalationKeywordsEn ?? []),
-      ],
-      uncertaintyFallbackText: agent?.uncertaintyFallbackText ?? null,
+    timezone: b.timezone,
+    locales: b.supportedLocales,
+    currency: b.currency,
+    callerE164: call.fromE164,
+    callStartedAtMs: call.startedAt.getTime(),
+
+    business: {
+      name: b.name,
+      ownerPhoneE164: b.ownerPhoneE164,
+      averageJobValueCents: b.averageJobValueCents,
+      emergencyJobValueCents: b.emergencyJobValueCents,
     },
-    escalationRules: loaded.business.escalationRules.map((r) => ({
-      id: r.id,
-      name: r.name,
-      priority: r.priority,
-      isActive: r.isActive,
-      matchUrgency: r.matchUrgency,
-      matchKeywords: r.matchKeywords,
-      matchServiceIds: r.matchServiceIds,
-      onlyOutsideOpeningHours: r.onlyOutsideOpeningHours,
-      onlyInsideOpeningHours: r.onlyInsideOpeningHours,
-      action: r.action as EscalationRule["action"],
-      transferToStaffMemberId: r.transferToStaffMemberId,
-      transferToE164: r.transferToE164,
-      transferTimeoutSeconds: r.transferTimeoutSeconds,
-      fallbackAction: r.fallbackAction as EscalationRule["action"],
-    })),
+    agent: {
+      voiceId: agentConfig?.voiceId ?? "default",
+      bookingEnabled: agentConfig?.bookingEnabled ?? true,
+      transferEnabled: agentConfig?.transferEnabled ?? true,
+      voicemailEnabled: agentConfig?.voicemailEnabled ?? true,
+      allowPriceQuotes: agentConfig?.allowPriceQuotes ?? false,
+      collectAddress: agentConfig?.collectAddress ?? true,
+      escalationKeywords: [
+        ...(agentConfig?.escalationKeywordsFr ?? []),
+        ...(agentConfig?.escalationKeywordsEn ?? []),
+      ],
+      uncertaintyFallbackText: agentConfig?.uncertaintyFallbackText ?? null,
+    },
+    compiledPrompt: call.agentConfigVersion?.compiledPrompt ?? "",
+
+    services: b.services.map(
+      (s): ServiceRecord => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        priceDisclosure: s.priceDisclosure,
+        priceMinCents: s.priceMinCents,
+        priceMaxCents: s.priceMaxCents,
+        priceNote: s.priceNote,
+        durationMinutes: s.durationMinutes,
+        bufferBeforeMinutes: s.bufferBeforeMinutes,
+        bufferAfterMinutes: s.bufferAfterMinutes,
+        isEmergencyEligible: s.isEmergencyEligible,
+        isBookable: s.isBookable,
+      }),
+    ),
+    serviceAreas: b.serviceAreas.map(
+      (a): ServiceAreaRule => ({
+        id: a.id,
+        label: a.label,
+        postalPrefixes: a.postalPrefixes,
+        cities: a.cities,
+        centerLatitude: a.centerLatitude ? Number(a.centerLatitude) : null,
+        centerLongitude: a.centerLongitude ? Number(a.centerLongitude) : null,
+        radiusKm: a.radiusKm,
+        isServed: a.isServed,
+        travelFeeCents: a.travelFeeCents,
+      }),
+    ),
+    staff: b.staffMembers.map(
+      (s): StaffRef => ({
+        id: s.id,
+        name: s.name,
+        phoneE164: s.phoneE164,
+        isOwner: s.isOwner,
+        transferPriority: s.transferPriority,
+        isBookable: s.isBookable,
+      }),
+    ),
+    escalationRules: b.escalationRules.map(
+      (r): EscalationRule => ({
+        id: r.id,
+        name: r.name,
+        priority: r.priority,
+        isActive: r.isActive,
+        matchUrgency: r.matchUrgency,
+        matchKeywords: r.matchKeywords,
+        matchServiceIds: r.matchServiceIds,
+        onlyOutsideOpeningHours: r.onlyOutsideOpeningHours,
+        onlyInsideOpeningHours: r.onlyInsideOpeningHours,
+        action: r.action as EscalationRule["action"],
+        transferToStaffMemberId: r.transferToStaffMemberId,
+        transferToE164: r.transferToE164,
+        transferTimeoutSeconds: r.transferTimeoutSeconds,
+        fallbackAction: r.fallbackAction as EscalationRule["action"],
+      }),
+    ),
+    openingHours,
+    hoursExceptions,
+    calendarConnections: b.calendarConnections.map(
+      (c): CalendarConnectionRef => ({
+        id: c.id,
+        provider: c.provider,
+        status: c.status,
+        calendarId: c.calendarId,
+        externalAccountEmail: c.externalAccountEmail,
+      }),
+    ),
+    isAfterHours: isAfterHours(new Date(), b.timezone, openingHours, hoursExceptions),
+
     audioPrefix: `agent-audio/${versionId}`,
     greetingAudioKey: `agent-audio/${versionId}/greeting`,
+    state: {
+      serviceId: null,
+      urgency: null,
+      offeredSlots: [],
+      contactId: null,
+      appointmentId: null,
+      partialAvailability: false,
+      authorizedAmountsCents: [],
+    },
 
     async logEvent(type, atMs, payload) {
       await withTenant(ctx, async (db) => {
@@ -148,10 +309,14 @@ export async function loadCallBundle(claims: StreamTokenClaims): Promise<CallBun
             endReason: input.reason.slice(0, 200),
             bargeInCount: input.bargeInCount,
             medianResponseLatencyMs: input.medianResponseLatencyMs,
-            answeredAt: new Date(),
           },
         });
       }).catch(() => undefined);
     },
   };
+}
+
+function startOfTodayUtc(): Date {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }

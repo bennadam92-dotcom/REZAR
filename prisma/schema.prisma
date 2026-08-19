@@ -977,6 +977,13 @@ model Call {
   fallbackReason      String?   @map("fallback_reason")
   transferAttempted   Boolean   @default(false) @map("transfer_attempted")
   transferConnected   Boolean   @default(false) @map("transfer_connected")
+  /// Cible du transfert, posée par l'outil `transfer_to_human` avant qu'il ne
+  /// ferme le flux média. C'est la route de repli qui compose réellement le
+  /// numéro : un seul chemin TwiML, qu'il s'agisse d'un transfert voulu ou
+  /// d'un plantage de l'agent.
+  transferToE164      String?   @map("transfer_to_e164")
+  transferReason      String?   @map("transfer_reason")
+  transferTimeoutSec  Int?      @map("transfer_timeout_sec")
   /// Le post-traitement asynchrone (résumé, notifications, coûts) est terminé.
   postProcessedAt     DateTime? @map("post_processed_at") @db.Timestamptz(3)
   postProcessAttempts Int       @default(0) @map("post_process_attempts")

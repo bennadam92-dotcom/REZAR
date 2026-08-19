@@ -117,3 +117,76 @@ export function isAfterHours(
 ): boolean {
   return resolveOpenState(instant, timeZone, windows, exceptions) !== "OPEN";
 }
+
+/** Décalage du fuseau à un instant donné, en millisecondes. */
+export function zoneOffsetMs(instant: Date, timeZone: string): number {
+  const p = zonedParts(instant, timeZone);
+  const asIfUtc = Date.UTC(
+    p.year,
+    p.month - 1,
+    p.day,
+    Math.floor(p.minutesOfDay / 60),
+    p.minutesOfDay % 60,
+  );
+  // On perd les secondes et millisecondes : sans importance, aucun fuseau
+  // n'a de décalage à la seconde près depuis 1972.
+  return asIfUtc - Math.floor(instant.getTime() / 60_000) * 60_000;
+}
+
+/**
+ * Heure locale (date ISO + minutes depuis minuit) vers instant absolu.
+ *
+ * Deux passes : la première estime le décalage, la seconde le corrige quand
+ * l'estimation tombait du mauvais côté d'un changement d'heure.
+ *
+ * Renvoie `null` pour une heure locale qui n'existe pas — le 8 mars 2026 à
+ * 2 h 30 à Toronto, l'horloge saute de 2 h à 3 h. Un créneau proposé à une
+ * heure inexistante serait un rendez-vous manqué.
+ */
+export function zonedTimeToUtc(
+  isoDate: string,
+  minutesOfDay: number,
+  timeZone: string,
+): Date | null {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (y === undefined || m === undefined || d === undefined) return null;
+
+  const naive = Date.UTC(y, m - 1, d, Math.floor(minutesOfDay / 60), minutesOfDay % 60);
+  let instant = new Date(naive - zoneOffsetMs(new Date(naive), timeZone));
+  instant = new Date(naive - zoneOffsetMs(instant, timeZone));
+
+  const check = zonedParts(instant, timeZone);
+  if (check.isoDate !== isoDate || check.minutesOfDay !== minutesOfDay) return null;
+  return instant;
+}
+
+/** Avance d'un jour calendaire local, sans arithmétique sur les millisecondes
+ *  (un jour ne fait pas toujours 24 h). */
+export function nextIsoDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const next = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + 1));
+  return next.toISOString().slice(0, 10);
+}
+
+/** Fenêtres d'ouverture au public applicables à une date locale donnée. */
+export function windowsForDate(
+  isoDate: string,
+  dayOfWeek: number,
+  windows: readonly OpeningWindow[],
+  exceptions: readonly HoursException[],
+): Array<{ opensAtMin: number; closesAtMin: number }> {
+  const exception = exceptions.find((e) => e.date === isoDate);
+  if (exception) {
+    if (exception.isClosed) return [];
+    return [
+      {
+        opensAtMin: exception.opensAtMin ?? 0,
+        closesAtMin: exception.closesAtMin ?? 24 * 60,
+      },
+    ];
+  }
+  return windows
+    .filter((w) => w.dayOfWeek === dayOfWeek && !w.isEmergencyWindow)
+    .map((w) => ({ opensAtMin: w.opensAtMin, closesAtMin: w.closesAtMin }))
+    .sort((a, b) => a.opensAtMin - b.opensAtMin);
+}

@@ -2,7 +2,10 @@
   "name": "rezar",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
@@ -10,7 +13,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
     "dev:web": "npm run dev --workspace @rezar/web",
-    "dev:media": "npm run dev --workspace @rezar/media"
+    "dev:media": "npm run dev --workspace @rezar/media",
+    "test:integration": "vitest run apps/media"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

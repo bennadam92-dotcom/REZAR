@@ -13,7 +13,9 @@ chaque mois le revenu récupéré.
 | 1 | Modèle de données ([docs](docs/01-modele-de-donnees.md)) | à valider |
 | 2 | Flux d'appel de bout en bout ([docs](docs/02-flux-appel.md)) | à valider |
 | 3 | Squelette du code ([docs](docs/03-squelette.md)) | à valider |
-| 4 | Implémentation | à venir |
+| 4.1 | Outils de l'agent ([docs](docs/04-outils.md)) | à valider |
+| 4.2 | Pipeline post-appel | à venir |
+| 4.3 | Tableaux de bord | à venir |
 
 ## Stack
 
@@ -29,7 +31,8 @@ npx prisma generate
 npx prisma migrate deploy
 psql "$DATABASE_URL" -f prisma/tests/rls-isolation.test.sql
 
-npm test                      # 62 tests, domaine pur
+npm test                      # 112 tests, domaine pur
+npm run test:integration      # 19 tests, requiert DATABASE_URL
 npm run typecheck
 npm run dev:web               # Next.js  → Vercel
 npm run dev:media             # WebSocket → Fly.io

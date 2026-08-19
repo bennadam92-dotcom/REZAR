@@ -35,8 +35,10 @@ export async function withTenant<T>(
         // N'a d'effet que si le rôle courant est membre de rezar_admin.
         await tx.$executeRawUnsafe("SELECT set_config('app.bypass_rls', 'on', true)");
       } else {
-        await tx.$executeRaw`SELECT set_config('app.agency_id', ${ctx.agencyId}::text, true)`;
-        await tx.$executeRaw`SELECT set_config('app.business_id', ${ctx.businessId ?? ""}::text, true)`;
+        // Un seul aller-retour : sur le chemin d'un appel en cours, chaque
+        // requête réseau supplémentaire se paie en latence audible.
+        await tx.$executeRaw`SELECT set_config('app.agency_id', ${ctx.agencyId}::text, true),
+                                    set_config('app.business_id', ${ctx.businessId ?? ""}::text, true)`;
       }
       return fn(tx);
     },

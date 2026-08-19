@@ -73,15 +73,29 @@ async function handleStreamEnded(
   const reason = params["StreamStatus"] ?? params["ErrorCode"] ?? "unknown";
   const context = callId ? await loadCallContext(callId) : null;
 
+  // 1. Transfert demandé par l'agent. C'est le chemin nominal d'une urgence,
+  //    pas un repli : l'appel n'est pas marqué en échec.
+  if (context?.pendingTransferE164) {
+    return twimlResponse(
+      dialHuman({
+        toE164: context.pendingTransferE164,
+        timeoutSeconds: context.transferTimeoutSeconds,
+        actionUrl: absoluteUrl(request, `/api/voice/fallback?stage=dial&callId=${callId ?? ""}`),
+      }),
+    );
+  }
+
+  // 2. L'agent a conclu proprement.
   if (context?.completedByAgent) {
     return twimlResponse(hangup());
   }
 
+  // 3. Tout le reste est un plantage en plein appel.
   if (context) {
     await markFallback(context, `stream_ended:${reason}`);
   }
 
-  // L'IA a planté. L'appelant n'a rien entendu d'anormal : on le transfère.
+  // L'appelant n'a rien entendu d'anormal : on le transfère.
   if (context?.ownerPhoneE164) {
     return twimlResponse(
       dialHuman({
@@ -199,7 +213,12 @@ interface CallContext {
   agencyId: string;
   businessId: string;
   ownerPhoneE164: string | null;
+  /** L'agent a conclu de lui-même : rien à rattraper. */
   completedByAgent: boolean;
+  /** Transfert demandé par l'outil `transfer_to_human`. C'est ici, et non dans
+   *  le serveur média, que le numéro est réellement composé. */
+  pendingTransferE164: string | null;
+  transferTimeoutSeconds: number;
 }
 
 async function loadCallContext(callId: string): Promise<CallContext | null> {
@@ -211,6 +230,10 @@ async function loadCallContext(callId: string): Promise<CallContext | null> {
         agencyId: true,
         businessId: true,
         outcome: true,
+        transferAttempted: true,
+        transferConnected: true,
+        transferToE164: true,
+        transferTimeoutSec: true,
         business: { select: { ownerPhoneE164: true } },
       },
     });
@@ -222,6 +245,9 @@ async function loadCallContext(callId: string): Promise<CallContext | null> {
       ownerPhoneE164: call.business.ownerPhoneE164,
       // Une issue déjà posée signifie que l'agent a conclu de lui-même.
       completedByAgent: call.outcome !== "UNKNOWN",
+      pendingTransferE164:
+        call.transferAttempted && !call.transferConnected ? call.transferToE164 : null,
+      transferTimeoutSeconds: call.transferTimeoutSec ?? 20,
     } satisfies CallContext;
   }).catch(() => null);
 }
